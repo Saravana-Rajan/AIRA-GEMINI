@@ -1,6 +1,7 @@
 // What the phone screen shows, derived from server messages and local gestures.
 // Pure: no DOM, no timers. Audio, earcons and haptics are handled elsewhere (core/dispatch).
-import type { ConfirmKind, Entity, ServerMsg, TorchState } from "@aira/contracts";
+import type { ConfirmKind, Entity, ServerMsg, TorchState, TranslateChannel } from "@aira/contracts";
+import type { TranslatorState } from "./translator";
 
 export type StatusKind = "connecting" | "ready" | "listening" | "thinking" | "counting" | "warning" | "stop";
 export interface Status { kind: StatusKind; label: string }
@@ -18,6 +19,10 @@ export interface ScreenState {
   task: TaskCard | null;
   /** The flashlight as the phone reports it (camera/torch.ts); the chip shows "Flashlight on". Absent = off. */
   torch?: TorchState;
+  /** Translator mode is on (server `translate`): the chip shows "Translator: Tamil ⇄ Hindi". Absent = off. */
+  translator?: TranslatorState;
+  /** While translator mode is on: who the translated caption in `airaText` is for. */
+  captionFor?: TranslateChannel;
 }
 
 /** Events raised on the phone itself: gestures, the bump guard, the network monitor and the flashlight. */
@@ -86,8 +91,16 @@ export function reduceScreen(s: ScreenState, m: ScreenInput): ScreenState {
       }
       return s;
 
-    case "ready":
-      return withStatus(s, READY);
+    case "ready": {
+      // A new server session never starts in translator mode (it ends when the phone's socket drops).
+      const { translator: _t, captionFor: _c, ...rest } = s;
+      return withStatus(rest, READY);
+    }
+
+    case "translate": {
+      const { translator: _t, captionFor: _c, ...rest } = s;
+      return m.on ? { ...rest, translator: { owner: m.owner, customer: m.customer } } : rest;
+    }
 
     case "transcript": {
       // Captions are paired per turn: the owner speaking again starts a new turn, so the previous AIRA
@@ -95,7 +108,11 @@ export function reduceScreen(s: ScreenState, m: ScreenInput): ScreenState {
       // An unclear transcript (a language the shop does not usually speak, probably misheard) is marked so a
       // sighted helper can see why AIRA asked to repeat.
       const userText = m.unclear ? `${m.text} (not clear)` : m.text;
-      const next = m.role === "user" ? { ...s, userText, airaText: "" } : { ...s, airaText: m.text };
+      // A translated line (translator mode) is shown where AIRA's answer is, marked with who it is for.
+      const { captionFor: _c, ...base } = s;
+      const next: ScreenState = m.role === "user"
+        ? { ...base, userText, airaText: "" }
+        : { ...base, airaText: m.text, ...(m.channel ? { captionFor: m.channel } : {}) };
       if (holdsChip(s.status)) return next;
       if (m.role === "user") return { ...next, status: m.final ? THINKING : LISTENING };
       return { ...next, status: READY };

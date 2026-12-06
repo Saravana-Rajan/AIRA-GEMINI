@@ -11,6 +11,7 @@ import { FullScreenButton, LiveScreen } from "./LiveScreen";
 import { getVideo } from "../camera/capture";
 import type { ScreenState } from "./screenState";
 import { statusLabel, type CountProgress } from "./view";
+import { translatorChip } from "./translator";
 import { LABELS, STRINGS } from "../i18n/strings";
 import { loadSettings } from "../core/settings";
 import { langFromPhone, phoneLanguages } from "../core/lang";
@@ -59,8 +60,11 @@ export function localizeStatus(s: ScreenState, lang: Lang, progress: CountProgre
   }
   // The flashlight rides on the chip while it is on ("Ready · Flashlight on"): the phone's own report, never assumed.
   const withTorch = s.torch === "on" ? `${next} · ${LABELS.torchOn[lang]}` : next;
-  if (withTorch === label && task === s.task) return s;
-  return { ...s, status: { kind, label: withTorch }, task };
+  // Translator mode rides on the chip too ("Ready · Translator: Tamil ⇄ Hindi"); the screen reader hears it
+  // as a sentence when it starts and ends (core/wire.ts), never the arrow.
+  const full = s.translator ? `${withTorch} · ${translatorChip(s.translator, lang)}` : withTorch;
+  if (full === label && task === s.task) return s;
+  return { ...s, status: { kind, label: full }, task };
 }
 
 function useWiredView(w: WiredApp | null): AppView | null {

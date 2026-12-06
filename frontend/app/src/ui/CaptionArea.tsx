@@ -1,6 +1,7 @@
 import "./screen-parts.css";
-import type { Lang } from "@aira/contracts";
+import type { Lang, TranslateChannel } from "@aira/contracts";
 import { LABELS } from "../i18n/strings";
+import { channelLabel } from "./translator";
 import { captionTail } from "./view";
 
 type Props = {
@@ -9,6 +10,8 @@ type Props = {
   /** Last thing AIRA said. */
   airaText: string;
   lang: Lang;
+  /** Translator mode: `airaText` is a translation for this listener, labelled so instead of "AIRA". */
+  captionFor?: TranslateChannel;
   /** Longest caption kept, in characters; older words are cut from the front. */
   max?: number;
 };
@@ -21,7 +24,7 @@ type Props = {
  * always show. The card doubles as captions in the demo video. With nothing said yet, it carries
  * the gesture hint instead. Phrasing content only: it sits inside the GestureSurface button.
  */
-export function CaptionArea({ userText, airaText, lang, max = 140 }: Props) {
+export function CaptionArea({ userText, airaText, lang, captionFor, max = 140 }: Props) {
   if (!userText && !airaText) {
     return (
       <span class="captions captions--empty">
@@ -39,7 +42,7 @@ export function CaptionArea({ userText, airaText, lang, max = 140 }: Props) {
       ) : null}
       {airaText ? (
         <span class="caption caption--aira">
-          <span class="caption__who">{LABELS.aira[lang]}</span>
+          <span class="caption__who">{captionFor ? channelLabel(captionFor, lang) : LABELS.aira[lang]}</span>
           <span class="caption__text">{captionTail(airaText, max)}</span>
         </span>
       ) : null}
