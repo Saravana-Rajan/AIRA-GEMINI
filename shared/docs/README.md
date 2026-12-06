@@ -15,6 +15,7 @@ AIRA turns a blind person into a business owner who runs a shop and earns by voi
 | Doc | What it covers |
 |---|---|
 | [walking-guidance.md](ops/walking-guidance.md) | "Walk with me": the navigation session, the state machine, timeouts and watchdogs, flags, step-by-step routes from the shop map, safety limits |
+| [live-translate.md](ops/live-translate.md) | Translator mode: two Live Translate sessions for a customer who speaks another language; flag, languages, cost, limits |
 | [low-light.md](ops/low-light.md) | Flashlight with confirmation, low-light boost on uploaded frames, "where is the light switch" |
 | [handsfree.md](ops/handsfree.md) | Earphone button, volume-button chord and "Hello AIRA" wake word: what is built, flags, platform facts |
 | [live-video.md](ops/live-video.md) | The dashboard's Live page: WebRTC with a JPEG fallback, signalling, the Listen audio relay |

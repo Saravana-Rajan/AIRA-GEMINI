@@ -74,6 +74,9 @@ AI companions for blind people describe the world and keep the person company. A
 
 ## Architecture
 
+**Translator mode**
+- A customer who speaks another language: the owner says "translate to Hindi" and two Gemini Live Translate sessions (`gemini-4-live-translate`) carry the conversation both ways, speech to speech, until he says "stop translation" or long-presses. Off unless `AIRA_TRANSLATE=1`; details, cost and limits in [shared/docs/ops/live-translate.md](shared/docs/ops/live-translate.md).
+
 ![AIRA architecture](shared/docs/diagrams/architecture.png)
 
 The process flow (order, delivery, sale) is in [shared/docs/diagrams/process-flow.png](shared/docs/diagrams/process-flow.png); the full write-up is [shared/docs/architecture.md](shared/docs/architecture.md).
