@@ -101,6 +101,9 @@ class HelloMsg(_ClientWire):
     verbosity: Verbosity
     app_version: StrictStr
     resume: Optional[StrictStr] = None
+    # The app's "economy voice" setting: start this session in economy mode (aira_live.economy). Honoured only
+    # with AIRA_ECONOMY=1 on the server; ignored otherwise.
+    economy: Optional[StrictBool] = None
 
 
 class AudioInMsg(_ClientWire):

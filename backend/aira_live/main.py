@@ -13,6 +13,8 @@
   - Mock mode: text is echoed, and audio is accepted and dropped.
   - Both modes store frames, resolve confirmations, answer ``stop`` and pass client ``event``s and ``stop`` to
     the guidance hooks (``aira_live.tools.guidance``, imported lazily).
+  - With ``AIRA_ECONOMY=1`` a session may run in economy voice (``aira_live.economy``): the Live session is
+    closed and mic audio, typed text and tapped confirmations go to the economy session instead.
   - ``boxes`` (the phone's MediaPipe / bump-guard boxes) go to the live monitor through
     ``aira_live.monitor_hooks`` (rate-limited per socket, never answered). Every session's frames, the owner's
     chest camera and a shop camera's (uid ``camera:<name>``) alike, go to ``monitor.publish_frame``, which
@@ -34,7 +36,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ValidationError
 
-from aira_live import config, confirm, live_video, monitor, monitor_hooks, rtc, sessions, tool_runtime
+from aira_live import config, confirm, economy, live_video, monitor, monitor_hooks, rtc, sessions, tool_runtime
 from aira_live.auth import AuthError, uid_hash, verify_hello
 from aira_live.cameras.sources import is_camera_session
 from aira_live.contracts import (
@@ -260,8 +262,8 @@ async def _start_live(session: Session, resume_handle: str | None = None) -> Liv
         prompt = await build_system_prompt(session.shop_id, session.lang, session.verbosity,
                                            **({} if er2 else {"er2": False}), **({"walk": True} if walk else {}),
                                            **({"scene": True} if scene else {}))
-        tools = live_tools(active_tools(er2, walk, scene, light, settings.torch), session, NON_BLOCKING_TOOLS,
-                           SILENT_TOOLS)
+        tools = live_tools(active_tools(er2, walk, scene, light, settings.torch, economy=settings.economy),
+                           session, NON_BLOCKING_TOOLS, SILENT_TOOLS)
         bridge = LiveBridge(session, lambda: app.state.backend_factory(session), prompt, tools,
                             resume_handle=resume_handle, live_nudge=_live_nudge_on())
         await bridge.start()
@@ -275,14 +277,18 @@ async def _start_live(session: Session, resume_handle: str | None = None) -> Liv
     return bridge
 
 
-async def _end_session(session: Session, bridge: LiveBridge | None) -> None:
+async def _end_session(session: Session, bridge: LiveBridge | None,
+                       voice: "economy.EconomyVoice | None" = None) -> None:
     """Disconnect or a replacing hello: stop alerts, guidance and Live for this session.
 
     The session stays resumable for ``sessions.RESUME_WINDOW_S``: a hello with ``resume=<its id>`` from the same
     phone (a network blip, a locked screen) gets the same session id and the last Live resumption handle.
     """
+    if voice is not None:  # economy voice: the bridge may have been swapped since the hello
+        bridge = voice.bridge
     sessions.unregister(session.session_id)
-    sessions.remember_ended(session.session_id, bridge._handle if bridge is not None else None)
+    handle = voice.handle if voice is not None else (bridge._handle if bridge is not None else None)
+    sessions.remember_ended(session.session_id, handle)
     await _guidance_hook("stop_guidance", session)
     await _ambient_hook("stop_session", session)
     precount.forget(session.session_id)
@@ -291,6 +297,8 @@ async def _end_session(session: Session, bridge: LiveBridge | None) -> None:
     await _lane_hook("aira_live.tools.light", "stop_session", session)
     await _lane_hook("aira_live.tools.light", "forget", session.session_id)
     await _lane_hook("aira_live.scene_watch", "forget", session.session_id)
+    if voice is not None:
+        await voice.close()
     if bridge is not None:
         await bridge.close()
     monitor.session_ended(session)
@@ -337,6 +345,10 @@ async def ws_endpoint(ws: WebSocket) -> None:
 
     session: Session | None = None
     bridge: LiveBridge | None = None  # real mode only
+    # AIRA_ECONOMY=1, real mode only: the session's switch between Live and economy voice. ``bridge`` follows it
+    # (None while economy is on) and ``eco`` is the economy session then.
+    voice: economy.EconomyVoice | None = None
+    eco: economy.EconomySession | None = None
     # The catalog for error lines before any hello: English, like every language without a catalog. Once the
     # phone says hello this is its locale hint, and after that it follows whatever the speaker last used.
     lang = "en"
@@ -345,6 +357,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
             message = await ws.receive()
             if message["type"] == "websocket.disconnect":
                 break
+            if voice is not None:  # a switch may have happened since the last message
+                bridge, eco = voice.bridge, voice.economy
             msg, error_key = parse(message.get("text"), settings.max_frame_b64)
             if msg is None:
                 await send(ErrorMsg(code="unsupported", say=line(error_key, lang)))
@@ -359,8 +373,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     await ws.close(code=4403)
                     return
                 if session:  # a second hello replaces the session
-                    await _end_session(session, bridge)
-                    bridge = None
+                    await _end_session(session, bridge, voice)
+                    bridge = voice = eco = None
                 elif sessions.count() >= MAX_SESSIONS or sessions.count(ip) >= MAX_SESSIONS_PER_IP:
                     log.warning("hello refused: %d live sessions, %d from %s", sessions.count(),
                                 sessions.count(ip), ip)  # bounds Gemini spend on the public URL
@@ -379,7 +393,19 @@ async def ws_endpoint(ws: WebSocket) -> None:
                      resumed=resumed, mock=settings.mock, camera=is_camera_session(session))
                 monitor.session_started(session)
                 if not settings.mock and not is_camera_session(session):  # a shop camera only sends frames
-                    bridge = await _start_live(session, handle)
+                    if settings.economy:
+                        voice = economy.EconomyVoice(
+                            session, lambda h, s=session: _start_live(s, h),
+                            agent_factory=getattr(app.state, "economy_agent_factory", None))
+                        voice._handle = handle
+                        # The app asked for economy voice (hello.economy): Live is never opened. If the text
+                        # agent cannot start, the session falls back to Live below.
+                        if msg.economy and await voice.to_economy():
+                            eco = voice.economy
+                    if eco is None:
+                        bridge = await _start_live(session, handle)
+                        if voice is not None:
+                            voice.bridge = bridge
                     if resumed and bridge is not None:  # a walk the disconnect ended: Live must not keep guiding
                         await _lane_hook("aira_live.tools.walk", "on_session_resumed", session, bridge)
                 await send(ReadyMsg(session_id=session.session_id, resume=session.session_id, mock=settings.mock))
@@ -389,6 +415,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
             elif isinstance(msg, StopMsg):  # long-press: stop guidance, tool calls, proposals and the answer
                 if bridge:  # first: nothing more reaches the phone, Live is told to stop
                     await bridge.hard_stop()
+                if eco:
+                    await eco.hard_stop()
                 if session:
                     tool_runtime.stop(session.session_id)  # in-flight tools cancelled, late results dropped
                     try:
@@ -411,8 +439,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                      lang=lang, text=trunc(msg.text), final=True)
                 if session:
                     monitor.transcript(session, "owner", msg.text, final=True, lang=lang)
-                if bridge:
-                    await bridge.send_text(msg.text, user_turn=True)
+                if bridge or eco:
+                    await (bridge or eco).send_text(msg.text, user_turn=True)
                 else:
                     await send(TranscriptMsg(role="aira", text=line("mock.echo", lang, text=msg.text), final=True,
                                              lang=session.lang if session else None))
@@ -422,6 +450,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 monitor.audio_in(session, msg.pcm16)  # only to a dashboard that asked to hear this session
                 if bridge:  # mock mode has no Live session: audio is accepted and dropped
                     await bridge.send_audio(msg.pcm16)
+                elif eco:  # economy voice: buffered until the owner stops speaking
+                    await eco.send_audio(msg.pcm16)
             elif isinstance(msg, FrameMsg):
                 frame = Frame(id=msg.id, jpeg_b64=msg.jpeg, w=msg.w, h=msg.h, ts=msg.ts, purpose=msg.purpose,
                               request_id=msg.request_id, capture_ts=msg.capture_ts)
@@ -458,9 +488,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
                          id=msg.id, answer=msg.answer, error=type(exc).__name__, message=trunc(str(exc), 200))
                     await send(ErrorMsg(code="internal", say=line("error.internal", lang)))
                 else:
-                    if bridge:  # a tapped answer: Live must know, so it tells the result and never re-asks
+                    if bridge or eco:  # a tapped answer: Live must know, so it tells the result and never re-asks
                         facts = json.dumps(result, ensure_ascii=False, default=str)
-                        await bridge.send_text(
+                        await (bridge or eco).send_text(
                             f"[CONFIRMATION] The owner answered '{msg.answer}' on the phone for {msg.id}. "
                             f"Result facts: {facts}. Tell him the result briefly, in the language he is "
                             "speaking, numbers exactly as given. Do not call confirm_action for it again.",
@@ -469,8 +499,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                         await send(TranscriptMsg(role="aira", text=str(result.get("say_en", "")), final=True))
             elif isinstance(msg, EventMsg):
                 monitor.client_event(session, msg.name, msg.data)
-                if bridge and msg.name == "talk":  # a talk tap is the owner's next turn: a long-press stop ends
-                    bridge.user_turn()
+                if (bridge or eco) and msg.name == "talk":  # a talk tap is the owner's next turn: a long-press stop ends
+                    (bridge or eco).user_turn()
                 await _guidance_hook("handle_client_event", session, msg.name, msg.data)
                 if msg.name == "steps" and session.walking:   # the phone's step count feeds the route follower
                     await _lane_hook("aira_live.tools.walk", "on_client_event", session, msg.name, msg.data)
@@ -486,7 +516,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
         diag("ws", event="close", session=session.session_id if session else None,
              client_logs_dropped=log_limit.dropped, boxes_dropped=boxes_limit.dropped)
         if session:
-            await _end_session(session, bridge)
+            await _end_session(session, bridge, voice)
 
 
 async def _refuse(ws: WebSocket) -> None:

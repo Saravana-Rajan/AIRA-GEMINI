@@ -129,7 +129,7 @@ def test_system_lines_are_only_the_no_live_lines_in_three_languages():
 
     for key, row in system_lines.LINES.items():
         # never an answer ("light": the low-light captions when no Live session speaks, tools/light.py)
-        assert key.split(".")[0] in ("auth", "live", "error", "mock", "check", "light"), key
+        assert key.split(".")[0] in ("auth", "live", "error", "mock", "check", "light", "economy"), key
         assert set(row) == {"en", "ta", "hi"}, key
         assert fields(row["ta"]) == fields(row["en"]) == fields(row["hi"]), key
 

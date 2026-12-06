@@ -37,6 +37,7 @@ EXPECTED = {
     "scene_report": ["check_id", "items"],
     "flashlight": ["on"],  # the owner's own torch on/off (tools/light.py, AIRA_TORCH)
     "light_switch_find": ["target"],  # low light (tools/light.py): guide the finger to a switch, never a socket
+    "economy_mode": ["on"],  # economy voice on/off (tools/economy.py, AIRA_ECONOMY)
 }
 
 OPTIONAL_DEFAULTS = {

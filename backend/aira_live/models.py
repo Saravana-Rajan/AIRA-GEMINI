@@ -5,7 +5,8 @@ Priority (build overrides §7): env ``AIRA_MODEL_<ROLE>`` > the Firestore ``conf
 import os
 from typing import Literal
 
-Role = Literal["live", "point", "count", "read", "verify", "embed", "describe"]
+Role = Literal["live", "point", "count", "read", "verify", "embed", "describe", "transcribe", "tts",
+               "economy_text"]
 
 DEFAULTS: dict[str, str] = {
     "live": "gemini-3.8-live",
@@ -22,6 +23,14 @@ DEFAULTS: dict[str, str] = {
     "embed": "gemini-embedding-2",
     # The photo-description script for the shop map (shared/scripts/describe_shop_photos.py): one view text per photo.
     "describe": "gemini-3.8-flash",
+    # Economy voice (aira_live.economy, AIRA_ECONOMY=1; shared/docs/ops/economy-voice.md): speech -> text -> the
+    # same agent and tools on a text model -> speech, instead of a busy Gemini Live session.
+    # Batch speech-to-text on the Interactions API. No Tamil: those utterances go to the "read" model instead.
+    "transcribe": "gemini-3.5-transcribe",
+    # The cheapest text-to-speech (Interactions API, 24 kHz PCM16, the format the phone already plays from Live).
+    "tts": "gemini-3.8-flash-lite-tts",
+    # The text model that runs the AIRA agent and its tools in economy mode (the same Flash as "read").
+    "economy_text": "gemini-3.8-flash",
 }
 FALLBACKS: dict[str, str] = {"point": "gemini-3.8-flash", "count": "gemini-3.8-flash"}
 

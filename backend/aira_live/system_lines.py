@@ -26,6 +26,12 @@ LINES: dict[str, dict[str, str]] = {
         "ta": "இப்போது AI-ஐ அணுக முடியவில்லை. ஒரு நிமிடம் கழித்து மீண்டும் முயலுங்கள்.",
         "hi": "अभी AI से संपर्क नहीं हो पा रहा। एक मिनट बाद फिर कोशिश करें।",
     },
+    # Economy voice (aira_live.economy): said instead of an answer whose numbers failed the safety check twice.
+    "economy.unsure": {
+        "en": "I am not sure of that number. Please ask me again.",
+        "ta": "அந்த எண்ணில் எனக்கு உறுதி இல்லை. மீண்டும் கேளுங்கள்.",
+        "hi": "मुझे उस संख्या पर भरोसा नहीं है। कृपया फिर से पूछिए।",
+    },
     "error.unsupported": {
         "en": "Sorry, I didn't understand that.",
         "ta": "மன்னிக்கவும், எனக்கு புரியவில்லை.",

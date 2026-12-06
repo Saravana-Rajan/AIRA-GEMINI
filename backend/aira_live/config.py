@@ -99,6 +99,10 @@ class Settings:
     # AIRA_LOWLIGHT=1: the "where is the light switch" tool (light_switch_find) and the phone's low-light boost
     # on uploaded frames (never on the bump guard's frames). Off by default.
     lowlight: bool = False
+    # AIRA_ECONOMY=1: economy voice (aira_live.economy; shared/docs/ops/economy-voice.md). The owner (the
+    # economy_mode tool) or the app (hello.economy) may switch routine turns to speech -> text -> the same agent
+    # on a text model -> speech, with the Gemini Live session closed. Off by default: no tool, no path.
+    economy: bool = False
 
 
 def _env(name: str) -> str | None:
@@ -137,4 +141,5 @@ def load() -> Settings:
         routes_map=_env("AIRA_ROUTES_MAP"),
         torch=os.getenv("AIRA_TORCH", "0") == "1",
         lowlight=os.getenv("AIRA_LOWLIGHT", "0") == "1",
+        economy=os.getenv("AIRA_ECONOMY", "0") == "1",
     )

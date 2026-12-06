@@ -111,6 +111,15 @@ def on_input_transcript(session_id: str, callback: TranscriptListener) -> Callab
     return unsubscribe
 
 
+def input_transcript_listeners(session_id: str) -> list[TranscriptListener]:
+    """The listeners of ``session_id`` right now (economy voice hands them its own transcripts)."""
+    return list(_listeners.get(session_id, ()))
+
+
+def drop_input_transcript_listeners(session_id: str) -> None:
+    _listeners.pop(session_id, None)
+
+
 async def _aclose(it: object) -> None:
     aclose = getattr(it, "aclose", None)
     if aclose is not None:
@@ -209,8 +218,10 @@ class LiveBridge:
         await self._connect()
         self._task = asyncio.create_task(self._pump(), name=f"live-bridge-{self.session.session_id}")
 
-    async def close(self) -> None:
-        """Stop the pump, close the Live connection and drop this session's transcript listeners. Idempotent."""
+    async def close(self, keep_listeners: bool = False) -> None:
+        """Stop the pump, close the Live connection and drop this session's transcript listeners. Idempotent.
+        ``keep_listeners``: the session goes on without Live (economy voice, aira_live.economy), so a sale still
+        waiting for the soundbox keeps its listener."""
         self._closed = True
         self._connected = False
         self.video.flush(force=True)
@@ -222,7 +233,8 @@ class LiveBridge:
         if self._backend is not None:
             with suppress(Exception):
                 await self._backend.close()
-        _listeners.pop(self.session.session_id, None)
+        if not keep_listeners:
+            _listeners.pop(self.session.session_id, None)
 
     async def _connect(self) -> None:
         self._connected = False
