@@ -5,7 +5,7 @@ Priority (build overrides §7): env ``AIRA_MODEL_<ROLE>`` > the Firestore ``conf
 import os
 from typing import Literal
 
-Role = Literal["live", "point", "count", "read", "verify", "embed", "describe"]
+Role = Literal["live", "point", "count", "read", "verify", "embed", "describe", "translate"]
 
 DEFAULTS: dict[str, str] = {
     "live": "gemini-3.8-live",
@@ -22,6 +22,9 @@ DEFAULTS: dict[str, str] = {
     "embed": "gemini-embedding-2",
     # The photo-description script for the shop map (shared/scripts/describe_shop_photos.py): one view text per photo.
     "describe": "gemini-3.8-flash",
+    # Translator mode (aira_live.translate): speech-to-speech translation over the Live API, one target language
+    # per session, audio in and audio out only (no text, no video, no tools).
+    "translate": "gemini-4-live-translate",
 }
 FALLBACKS: dict[str, str] = {"point": "gemini-3.8-flash", "count": "gemini-3.8-flash"}
 

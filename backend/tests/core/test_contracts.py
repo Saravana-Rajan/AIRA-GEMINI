@@ -64,7 +64,7 @@ def test_every_server_fixture_validates_and_covers_all_types():
     seen = {server_adapter.validate_python(m).t for m in SERVER}
     assert seen == set(ts_list(MESSAGES_TS, "SERVER_MSG_TYPES"))
     assert seen == {"ready", "audio", "transcript", "request_frame", "target", "count", "state", "confirm", "cue", "error",
-                    "boxes", "rtc", "torch"}
+                    "boxes", "rtc", "torch", "translate"}
 
 
 def test_light_and_torch_messages():
@@ -137,6 +137,7 @@ def test_hello_is_valid_without_a_shop_id():
         ("ConfirmAnswer", "CONFIRM_ANSWERS"),
         ("ClientEventName", "CLIENT_EVENT_NAMES"),
         ("TranscriptRole", "TRANSCRIPT_ROLES"),
+        ("TranslateChannel", "TRANSLATE_CHANNELS"),
         ("ErrorCode", "ERROR_CODES"),
         ("BoxSource", "BOX_SOURCES"),
         ("BoxSeverity", "BOX_SEVERITIES"),

@@ -37,6 +37,8 @@ EXPECTED = {
     "scene_report": ["check_id", "items"],
     "flashlight": ["on"],  # the owner's own torch on/off (tools/light.py, AIRA_TORCH)
     "light_switch_find": ["target"],  # low light (tools/light.py): guide the finger to a switch, never a socket
+    # translator mode (tools/translate.py, AIRA_TRANSLATE)
+    "translate_start": ["customer_language"], "translate_stop": [],
 }
 
 OPTIONAL_DEFAULTS = {

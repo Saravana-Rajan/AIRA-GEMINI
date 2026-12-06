@@ -158,11 +158,25 @@ class LiveBridge:
         self.video = LiveVideo(session.session_id, nudge=live_nudge,
                                tools_running=lambda: tool_runtime.tools_running(session.session_id),
                                other_busy=lambda: bool(getattr(session, "walking", False))
+                               or bool(getattr(session, "translating", False))  # never talk over a translation
                                or ambient_holding(session.session_id))
         # Latency probe: when the owner's words were last heard (any input transcript) and when the utterance
         # was marked final; the first model audio after that logs ``aira="latency" stage="first_audio"``.
         self._heard_at: float | None = None
         self._final_at: float | None = None
+        # Translator mode (aira_live.translate): while set, microphone audio goes here instead of to Live.
+        self._audio_tap: Callable[[bytes], Awaitable[None]] | None = None
+
+    def route_audio(self, tap: Callable[[bytes], Awaitable[None]] | None) -> None:
+        """Send the microphone (decoded 16 kHz PCM16 chunks) to ``tap`` instead of to Live; ``None`` gives it
+        back to Live. The Live connection stays open either way: AIRA can still be told a notice and speak."""
+        self._audio_tap = tap
+        self._in_partial = ""  # a half-heard utterance belongs to whoever had the microphone before
+        diag("live", event="audio_route", session=self.session.session_id, to="tap" if tap else "live")
+
+    @property
+    def audio_routed(self) -> bool:
+        return self._audio_tap is not None
 
     # ---------- state the live-video nudge reads ----------
     @property
@@ -241,13 +255,21 @@ class LiveBridge:
 
     # ---------- phone -> Live ----------
     async def send_audio(self, pcm16_b64: str) -> None:
-        """Mic audio (16 kHz PCM16, base64). Dropped while reconnecting: realtime audio can't be replayed."""
-        if self._closed or not self._connected:
+        """Mic audio (16 kHz PCM16, base64). Dropped while reconnecting: realtime audio can't be replayed.
+        In translator mode (``route_audio``) it goes to the translators and never to Live."""
+        tap = self._audio_tap
+        if self._closed or (tap is None and not self._connected):
             return
         try:
             pcm = base64.b64decode(pcm16_b64, validate=True)
         except (binascii.Error, ValueError):
             log.debug("dropping an undecodable audio chunk")
+            return
+        if tap is not None:
+            try:
+                await tap(pcm)
+            except Exception as exc:  # a failing translator never breaks the phone's socket
+                log.debug("audio tap failed: %s", exc)
             return
         try:
             await self._backend.send_audio(pcm)

@@ -644,7 +644,10 @@ def mirror(session, msg: BaseModel) -> None:
 
 
 def _mirror(session, msg: BaseModel) -> None:
-    if isinstance(msg, TranscriptMsg):
+    if isinstance(msg, TranscriptMsg) and msg.channel:
+        # Translator mode: a translation FOR the owner is what the customer said, and the other way round.
+        transcript(session, "customer" if msg.channel == "owner" else "owner", msg.text, msg.final, msg.lang)
+    elif isinstance(msg, TranscriptMsg):
         role = "aira" if msg.role == "aira" else speaker_role(session, msg.text)
         transcript(session, role, msg.text, msg.final, msg.lang)
         if role != "aira":

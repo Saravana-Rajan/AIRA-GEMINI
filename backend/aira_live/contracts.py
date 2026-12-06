@@ -47,6 +47,9 @@ ConfirmAnswer = Literal["yes", "no"]
 # "steps": the phone's cumulative step count during a server walk, data {total, available} (read with AIRA_ROUTES).
 ClientEventName = Literal["visibility", "network", "fingertip_in_target", "talk", "steps"]
 TranscriptRole = Literal["user", "aira"]
+# Translator mode (aira_live.translate): who a translated line is FOR. "owner": the customer's words in the owner's
+# language; "customer": the owner's words in the customer's language.
+TranslateChannel = Literal["owner", "customer"]
 ErrorCode = Literal["network", "model_timeout", "camera", "permission", "unsupported", "internal"]
 # Who drew a box: the phone's on-device MediaPipe detector, Gemini Robotics-ER 2, or the phone's bump guard.
 BoxSource = Literal["mediapipe", "er2", "bump"]
@@ -261,6 +264,8 @@ class ReadyMsg(_ServerWire):
 class AudioOutMsg(_ServerWire):
     t: Literal["audio"] = "audio"
     pcm24: StrictStr  # 24 kHz mono PCM16, base64
+    # Translator mode only: the translation's listener. Absent: AIRA's own voice.
+    channel: Optional[TranslateChannel] = None
 
 
 class TranscriptMsg(_ServerWire):
@@ -274,6 +279,8 @@ class TranscriptMsg(_ServerWire):
     # True on a finished user transcript that looks like a language the shop does not usually speak (shop doc
     # ``languages``): probably misheard, so AIRA asks to repeat instead of answering it. The caption marks it.
     unclear: Optional[StrictBool] = None
+    # Translator mode only, on a role "aira" line: the caption of a translation, and who it is for.
+    channel: Optional[TranslateChannel] = None
 
 
 class Burst(_ServerWire):
@@ -365,9 +372,19 @@ class TorchMsg(_ServerWire):
     on: StrictBool
 
 
+class TranslateMsg(_ServerWire):
+    """Translator mode (AIRA_TRANSLATE) went on or off: the phone shows "Translator: Tamil ⇄ Hindi" while it is
+    on. ``owner`` and ``customer`` are base language codes ("ta", "hi"). Never spoken."""
+
+    t: Literal["translate"] = "translate"
+    on: StrictBool
+    owner: StrictStr
+    customer: StrictStr
+
+
 ServerMsg = Annotated[
     Union[ReadyMsg, AudioOutMsg, TranscriptMsg, RequestFrameMsg, TargetMsg, CountMsg, StateMsg, ConfirmMsg, CueMsg,
-          ErrorMsg, BoxesOutMsg, RtcOutMsg, TorchMsg],
+          ErrorMsg, BoxesOutMsg, RtcOutMsg, TorchMsg, TranslateMsg],
     Field(discriminator="t"),
 ]
 
@@ -591,7 +608,7 @@ def parse_client_msg(raw: str | bytes) -> (
 
 def parse_server_msg(raw: str | bytes) -> (
     ReadyMsg | AudioOutMsg | TranscriptMsg | RequestFrameMsg | TargetMsg | CountMsg | StateMsg | ConfirmMsg | CueMsg
-    | ErrorMsg | BoxesOutMsg | RtcOutMsg | TorchMsg | None
+    | ErrorMsg | BoxesOutMsg | RtcOutMsg | TorchMsg | TranslateMsg | None
 ):
     """Parse one server WebSocket text frame (used by tests and dev tools). None when invalid."""
     try:

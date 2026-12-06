@@ -99,6 +99,15 @@ class Settings:
     # AIRA_LOWLIGHT=1: the "where is the light switch" tool (light_switch_find) and the phone's low-light boost
     # on uploaded frames (never on the bump guard's frames). Off by default.
     lowlight: bool = False
+    # AIRA_TRANSLATE=1: translator mode (aira_live.translate, shared/docs/ops/live-translate.md): the Live tools
+    # translate_start / translate_stop, and two speech-to-speech translation sessions fed from the phone's
+    # microphone while it is on. Off by default: the tools are not registered and no translation session opens.
+    translate: bool = False
+    # AIRA_TRANSLATE_ECHO_GATE=1: while a translation is playing on the phone, the microphone is not fed to the
+    # translators, so a loud speaker is never translated back. Off by default: the translation starts while the
+    # speaker is still talking (measured on the real API: about 2.6 s after he starts), so the gate would cut
+    # the rest of a long sentence; the phone's own echo cancellation is the first defence.
+    translate_echo_gate: bool = False
 
 
 def _env(name: str) -> str | None:
@@ -137,4 +146,6 @@ def load() -> Settings:
         routes_map=_env("AIRA_ROUTES_MAP"),
         torch=os.getenv("AIRA_TORCH", "0") == "1",
         lowlight=os.getenv("AIRA_LOWLIGHT", "0") == "1",
+        translate=os.getenv("AIRA_TRANSLATE", "0") == "1",
+        translate_echo_gate=os.getenv("AIRA_TRANSLATE_ECHO_GATE", "0") == "1",
     )

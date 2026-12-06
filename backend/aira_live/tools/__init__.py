@@ -16,6 +16,7 @@ from aira_live.tools.products import location_remember, product_find, product_id
 from aira_live.tools.sales import sale_add, sale_start
 from aira_live.tools.search import web_search
 from aira_live.tools.stock import expiry_check, stock_query
+from aira_live.tools.translate import translate_start, translate_stop
 from aira_live.tools.walk import nav_report, walk_stop, walk_to
 
 TOOL_FUNCS: list[Callable[..., Awaitable[dict]]] = [
@@ -34,6 +35,7 @@ TOOL_FUNCS: list[Callable[..., Awaitable[dict]]] = [
     scene_report,  # Live's silent answer to a [SCENE CHECK]: what it sees, for the last-seen memory
     flashlight,  # the owner's own "torch on/off" (AIRA_TORCH): no confirm, off always at once
     light_switch_find,  # low light (AIRA_LOWLIGHT): find the switch board, guide the finger to a switch (never a socket)
+    translate_start, translate_stop,  # translator mode (AIRA_TRANSLATE): owner <-> customer, speech to speech
 ]
 TOOLS_BY_NAME: dict[str, Callable[..., Awaitable[dict]]] = {f.__name__: f for f in TOOL_FUNCS}
 # Tools that work through Robotics-ER (camera questions, identification, narration, delivery counts).
@@ -52,16 +54,20 @@ SCENE_TOOLS: frozenset[str] = frozenset({"scene_report"})
 LIGHT_TOOLS: frozenset[str] = frozenset({"light_switch_find"})
 # The flashlight on/off by voice (tools.light.flashlight): gated by AIRA_TORCH (config.Settings.torch).
 TORCH_TOOLS: frozenset[str] = frozenset({"flashlight"})
+# Translator mode (aira_live.translate): gated by AIRA_TRANSLATE (config.Settings.translate, default off).
+TRANSLATE_TOOLS: frozenset[str] = frozenset({"translate_start", "translate_stop"})
 
 
 def active_tools(er2: bool = True, walk: bool = False, scene: bool = False,
-                 light: bool = False, torch: bool = False) -> list[Callable[..., Awaitable[dict]]]:
+                 light: bool = False, torch: bool = False,
+                 translate: bool = False) -> list[Callable[..., Awaitable[dict]]]:
     """The Live tool list: without the Robotics-ER tools when ``er2`` is off (the Live-only mode), without
-    the walk tools when ``walk`` is off, without scene_report when ``scene`` is off and without the light-switch
-    tool when ``light`` (AIRA_LOWLIGHT) is off."""
+    the walk tools when ``walk`` is off, without scene_report when ``scene`` is off, without the light-switch
+    tool when ``light`` (AIRA_LOWLIGHT) is off and without the translator tools when ``translate``
+    (AIRA_TRANSLATE) is off."""
     off = (frozenset() if er2 else ER_TOOLS) | (frozenset() if walk else WALK_TOOLS) | \
         (frozenset() if scene else SCENE_TOOLS) | (frozenset() if light else LIGHT_TOOLS) | \
-        (frozenset() if torch else TORCH_TOOLS)
+        (frozenset() if torch else TORCH_TOOLS) | (frozenset() if translate else TRANSLATE_TOOLS)
     return [f for f in TOOL_FUNCS if f.__name__ not in off]
 # Live tools that run in the background (Live NON_BLOCKING behaviour): the conversation goes on while
 # delivery_count streams counts, sale_pay waits for the soundbox, walk_to starts the walk loop, and every camera / vision tool that takes
