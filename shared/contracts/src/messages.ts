@@ -19,7 +19,7 @@ export type BoxObject = { label: string; box: Box; score?: number; severity?: Bo
 // ---------- client -> server ----------
 export type ClientMsg =
   // shopId: deprecated and ignored by the server (there is one shop; the server picks it). Older clients may still send it.
-  | { t: "hello"; uid: string; idToken?: string; shopId?: string; lang: Lang; verbosity: Verbosity; appVersion: string; resume?: string }
+  | { t: "hello"; uid: string; idToken?: string; shopId?: string; lang: Lang; verbosity: Verbosity; appVersion: string; resume?: string; economy?: boolean }
   | { t: "audio"; pcm16: string }
   // `changed`/`labels` only on purpose "live": the view settled on something new (labels: the phone's own
   // detector labels, at most MAX_FRAME_LABELS), so the server may nudge Live to speak up.
@@ -163,7 +163,7 @@ export function isClientMsg(x: unknown): x is ClientMsg {
   switch (x.t as ClientMsgType) {
     case "hello":
       return isStr(x.uid) && optional(x.idToken, isStr) && optional(x.shopId, isStr) && inList(LANGS, x.lang) &&
-        inList(VERBOSITIES, x.verbosity) && isStr(x.appVersion) && optional(x.resume, isStr);
+        inList(VERBOSITIES, x.verbosity) && isStr(x.appVersion) && optional(x.resume, isStr) && optional(x.economy, isBool);
     case "audio":
       return isStr(x.pcm16);
     case "frame":
