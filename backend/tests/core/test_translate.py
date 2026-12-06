@@ -20,6 +20,7 @@ from aira_live.tools import translate as translate_tools
 
 PCM = b"\x01\x00" * 1600  # 100 ms of 16 kHz PCM16
 B64 = base64.b64encode(PCM).decode()
+LOUD = b"\x00\x10"  # one 24 kHz PCM16 sample at 4096: speech, not silence
 
 
 class FakeLeg:
@@ -126,6 +127,9 @@ def test_the_documented_languages_are_supported_and_the_owner_defaults_to_tamil(
     "stop translation", "Stop translation.", "ok stop translating now", "AIRA, stop the translation",
     "நிறுத்து", "நிறுத்து.", "ஐரா நிறுத்து", "மொழிபெயர்ப்பை நிறுத்து", "बंद करो", "बंद करो।", "अनुवाद बंद करो",
     "Stop", "aira stop",
+    # as gemini-4-live-translate transcribed them (2026-12-06)
+    "மொழி பெயர்ப்பை நிறுத்து", "மொழிப்பெயர்ப்பை நிறுத்து.", "Niruthu.", "நிறுத்துங்க.", "stop translation.",
+    "niruththu", "Nirutthu", "nirutha", "AIRA, niruthu",
 ])
 def test_stop_phrases_end_translator_mode(said):
     assert translate.is_stop_phrase(said)
@@ -133,7 +137,8 @@ def test_stop_phrases_end_translator_mode(said):
 
 @pytest.mark.parametrize("said", [
     "", None, "ரெண்டு தயிர் கொடுங்க", "पंखा बंद करो", "பால் ஊத்துறத நிறுத்து", "don't stop the milk order",
-    "दुकान कब बंद होती है", "translation is good",
+    "दुकान कब बंद होती है", "translation is good", "பந்து நிறுத்தம் இல்லை", "பஸ் நிறுத்தம் எங்க இருக்கு",
+    "fan niruthu", "மொழிபெயர்ப்பு நல்லா இருக்கு",
 ])
 def test_ordinary_shop_talk_is_not_a_stop_phrase(said):
     assert not translate.is_stop_phrase(said)
@@ -143,6 +148,8 @@ def test_a_half_heard_utterance_stops_only_on_an_unmistakable_phrase():
     assert translate.is_stop_phrase("please stop translation", whole=False)
     assert not translate.is_stop_phrase("நிறுத்து", whole=False)  # he may be mid-sentence
     assert not translate.is_stop_phrase("stop", whole=False)
+    assert not translate.is_stop_phrase("Niruthu.", whole=False)
+    assert translate.is_stop_phrase("மொழிப்பெயர்ப்பை நிறுத்து", whole=False)  # respelled, still unmistakable
 
 
 # ---------- the translation session config ----------
@@ -458,7 +465,7 @@ async def test_the_echo_gate_keeps_the_phones_own_playback_out_of_the_translator
     await translate_tools.translate_start("Hindi")
     owner, customer = _legs()
     tr = translate.active(s.session_id)
-    customer.push(LiveEvent("audio", audio=b"\x00" * 48000))  # one second of translated speech
+    customer.push(LiveEvent("audio", audio=LOUD * 24000))  # one second of translated speech
     await wait_until(lambda: customer.audio == [] and tr._play_until > 100.0)
     await bridge.send_audio(B64)  # the phone is playing the translation: not heard
     assert owner.audio == [] and tr.chunks_gated == 1
@@ -472,7 +479,7 @@ async def test_without_the_echo_gate_words_said_over_a_playing_translation_are_h
     s, _, bridge, _ = live
     await translate_tools.translate_start("Hindi")
     owner, customer = _legs()
-    customer.push(LiveEvent("audio", audio=b"\x00" * 48000))
+    customer.push(LiveEvent("audio", audio=LOUD * 24000))
     await wait_until(lambda: translate.active(s.session_id)._play_until > 0)
     await bridge.send_audio(B64)
     assert owner.audio == [PCM]
@@ -522,6 +529,84 @@ async def test_a_transcript_never_marked_finished_still_stops_the_mode(live, mon
     await translate_tools.translate_start("Hindi")
     _legs()[0].push(LiveEvent("input_transcript", text="நிறுத்து"))  # no final, no turn_complete
     await wait_until(lambda: translate.active(s.session_id) is None)
+
+
+async def test_silence_from_a_leg_is_not_activity_and_is_not_sent_to_the_phone(live, monkeypatch):
+    """The leg that is not translating streams digital silence (real API: rms about 0.8)."""
+    s, rec, bridge, _ = live
+    clock = [100.0]
+    monkeypatch.setenv("AIRA_TRANSLATE_ECHO_GATE", "1")
+    monkeypatch.setattr(translate, "_monotonic", lambda: clock[0])
+    await translate_tools.translate_start("Hindi")
+    owner, customer = _legs()
+    tr = translate.active(s.session_id)
+    clock[0] = 150.0
+    for chunk in (b"\x00" * 4800, b"\x01\x00\xff\xff" * 1200, b"\xc7\x00\x39\xff" * 1200):  # peaks 0, 1, 199
+        owner.push(LiveEvent("audio", audio=chunk))
+    await wait_until(lambda: tr.legs["owner"].silent_chunks == 3)
+    assert tr.last_activity == 100.0 and tr._play_until == float("-inf")
+    assert tr.legs["owner"].audio_chunks == 0 and not _of(rec, "audio")
+    await bridge.send_audio(B64)  # silence is not a playing translation: the echo gate stays open
+    assert owner.audio == [PCM] and tr.chunks_gated == 0
+    customer.push(LiveEvent("audio", audio=b"\xc8\x00" * 2400))  # peak 200: speech
+    await wait_until(lambda: _of(rec, "audio"))
+    assert [m.channel for m in _of(rec, "audio")] == ["customer"]
+    assert tr.last_activity == 150.0 and tr.legs["customer"].audio_chunks == 1
+
+
+def test_pcm_peak():
+    assert translate.pcm_peak(b"") == 0 and translate.pcm_peak(b"\x05") == 0
+    assert translate.pcm_peak(b"\x00\x00\x38\xff") == 200  # 0, -200
+    assert translate.pcm_peak(b"\x00\x80") == 32768
+    assert translate.pcm_peak(b"\xff\x7f\x01") == 32767  # a trailing odd byte is ignored
+
+
+async def test_only_silent_audio_still_lets_the_idle_stop_fire(live, monkeypatch):
+    s, _, _, backend = live
+    clock = [100.0]
+    monkeypatch.setattr(translate, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(translate, "WATCH_TICK_S", 0.01)
+    await translate_tools.translate_start("Hindi")
+    owner, _ = _legs()
+    tr = translate.active(s.session_id)
+    clock[0] = 100.0 + translate.IDLE_STOP_S - 1
+    owner.push(LiveEvent("audio", audio=b"\x00" * 4800))
+    await wait_until(lambda: tr.legs["owner"].silent_chunks == 1)
+    clock[0] = 100.0 + translate.IDLE_STOP_S + 1
+    await wait_until(lambda: translate.active(s.session_id) is None)
+    await wait_until(lambda: any("nobody spoke" in t for t in backend.sent_text))
+
+
+async def test_a_caption_never_marked_finished_is_finalised_after_a_pause(live, monkeypatch):
+    """The real API sends neither ``finished`` on the output transcription nor ``turn_complete``."""
+    s, rec, _, _ = live
+    clock = [100.0]
+    monkeypatch.setattr(translate, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(translate, "WATCH_TICK_S", 0.01)
+    await translate_tools.translate_start("Hindi")
+    _, customer = _legs()
+    leg = translate.active(s.session_id).legs["customer"]
+
+    def finals():
+        return [m for m in _of(rec, "transcript") if m.final and m.channel]
+
+    customer.push(LiveEvent("output_transcript", text="दो दही "))
+    clock[0] = 101.0
+    customer.push(LiveEvent("output_transcript", text="हैं"))
+    await wait_until(lambda: leg.said == "दो दही हैं")
+    clock[0] = 101.0 + translate.PARTIAL_FINAL_S  # exactly the pause, not more: not yet
+    await asyncio.sleep(0.05)
+    assert not finals() and leg.said == "दो दही हैं"
+    clock[0] = 101.0 + translate.PARTIAL_FINAL_S + 0.1
+    await wait_until(finals)
+    await asyncio.sleep(0.05)  # ... and only once
+    assert [(m.role, m.text, m.lang, m.channel) for m in finals()] == [("aira", "दो दही हैं", "hi", "customer")]
+    assert leg.said == ""
+    customer.push(LiveEvent("output_transcript", text="बीस रुपये"))  # the next translation starts clean
+    await wait_until(lambda: leg.said == "बीस रुपये")
+    clock[0] += translate.PARTIAL_FINAL_S + 0.1
+    await wait_until(lambda: len(finals()) == 2)
+    assert finals()[-1].text == "बीस रुपये"
 
 
 async def test_a_stop_that_cancels_translate_start_leaves_no_session_open(live, monkeypatch):

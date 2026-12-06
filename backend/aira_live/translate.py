@@ -26,8 +26,10 @@ import asyncio
 import base64
 import contextlib
 import logging
+import sys
 import time
 import unicodedata
+from array import array
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
@@ -128,8 +130,20 @@ STOP_PHRASES: tuple[str, ...] = (
 # ordinary shop talk ("பால் ஊத்துறத நிறுத்து", "पंखा बंद करो").
 STOP_WORDS: frozenset[str] = frozenset({
     "stop", "stop it", "நிறுத்து", "நிறுத்துங்க", "நிறுத்துங்கள்", "बंद करो", "बंद कर दो", "बंद कीजिए",
+    # "நிறுத்து" as the translation model writes it when it hears the word as English
+    "niruthu", "niruththu", "nirutthu", "nirutha",
 })
 _WAKE_WORDS = ("aira", "ஐரா", "आइरा", "ऐरा")
+
+
+def _squash(text: str) -> str:
+    """``_norm`` text for comparing stop phrases: no spaces, and Tamil "ப்ப" read as "ப". The translation
+    model respells what it hears ("மொழி பெயர்ப்பை", "மொழிப்பெயர்ப்பை" for "மொழிபெயர்ப்பை")."""
+    return _norm(text).replace(" ", "").replace("ப்ப", "ப")
+
+
+_STOP_PHRASES_SQ = tuple(_squash(p) for p in STOP_PHRASES)
+_STOP_WORDS_SQ = frozenset(_squash(w) for w in STOP_WORDS)
 
 
 def is_stop_phrase(text: str | None, whole: bool = True) -> bool:
@@ -138,7 +152,7 @@ def is_stop_phrase(text: str | None, whole: bool = True) -> bool:
     said = _norm(text or "")
     if not said:
         return False
-    if any(_norm(p) in said for p in STOP_PHRASES):
+    if any(p in _squash(said) for p in _STOP_PHRASES_SQ):
         return True
     if not whole:
         return False
@@ -147,7 +161,7 @@ def is_stop_phrase(text: str | None, whole: bool = True) -> bool:
             said = said[len(wake) + 1:]
         elif said.endswith(" " + wake):
             said = said[:-len(wake) - 1]
-    return said in {_norm(w) for w in STOP_WORDS}
+    return _squash(said) in _STOP_WORDS_SQ
 
 
 # ---------- the translation connection ----------
@@ -253,7 +267,8 @@ RECONNECT_BACKOFF_S = 0.5
 IDLE_STOP_S = 120.0         # nobody spoke for this long: the mode ends by itself (two sessions are billed)
 MAX_SESSION_S = 600.0       # one translator mode lasts at most this long; the owner can ask again
 WATCH_TICK_S = 0.5
-PARTIAL_FINAL_S = 1.5       # an input transcript with no "finished" mark counts as said after this much quiet
+PARTIAL_FINAL_S = 1.5       # a transcript (in or out) with no "finished" mark counts as said after this much quiet
+SILENCE_PEAK = 200          # a translation chunk whose loudest int16 sample is below this is silence
 ECHO_TAIL_S = 0.35          # the microphone stays closed this long after a translation stops playing
 START_HOLD_MAX_S = 8.0      # ... and, at most this long after the start, while AIRA says the mode is on
 OUT_BYTES_PER_S = 24000 * 2  # 24 kHz PCM16 mono
@@ -261,6 +276,17 @@ OUT_BYTES_PER_S = 24000 * 2  # 24 kHz PCM16 mono
 PRICE_PER_MIN_USD = 0.0368
 
 StopReason = Literal["voice", "stop", "tool", "idle", "limit", "error", "ended"]
+
+
+def pcm_peak(pcm16: bytes) -> int:
+    """The loudest sample (absolute value) of a little-endian PCM16 chunk; 0 for an empty one."""
+    samples = array("h")
+    samples.frombytes(pcm16[:len(pcm16) & ~1])
+    if not samples:
+        return 0
+    if sys.byteorder == "big":
+        samples.byteswap()
+    return max(max(samples), -min(samples))
 
 
 class _Leg:
@@ -272,7 +298,9 @@ class _Leg:
         self.heard = ""                 # input transcript fragments of the utterance being heard
         self.heard_at = 0.0
         self.said = ""                  # output transcript fragments of the translation being spoken
-        self.audio_chunks = 0
+        self.said_at = 0.0
+        self.audio_chunks = 0           # translation audio sent to the phone
+        self.silent_chunks = 0          # ... and silence the model sent, dropped
 
 
 class TranslatorSession:
@@ -422,6 +450,11 @@ class TranslatorSession:
         if ev.kind == "audio":
             if not ev.audio:
                 return
+            # The leg that is not translating streams digital silence all the time: it is not speech (the idle
+            # stop must still fire), plays nothing (the echo gate must stay open) and is not sent to the phone.
+            if pcm_peak(ev.audio) < SILENCE_PEAK:
+                leg.silent_chunks += 1
+                return
             now = _monotonic()
             self.last_activity = now
             self._play_until = max(self._play_until, now) + len(ev.audio) / OUT_BYTES_PER_S
@@ -429,6 +462,8 @@ class TranslatorSession:
             await s.send(AudioOutMsg(pcm24=base64.b64encode(ev.audio).decode(), channel=leg.channel))
         elif ev.kind == "output_transcript":
             leg.said += ev.text
+            if ev.text:
+                leg.said_at = _monotonic()
             if ev.final:
                 await self._said(leg)
             elif ev.text:
@@ -496,6 +531,12 @@ class TranslatorSession:
                         await self._heard(leg)
                     except Exception:
                         log.exception("translate %s: late transcript failed", leg.channel)
+                # The real API sends neither "finished" on the output transcription nor turn_complete.
+                if leg.said and now - leg.said_at > PARTIAL_FINAL_S:
+                    try:
+                        await self._said(leg)
+                    except Exception:
+                        log.exception("translate %s: late caption failed", leg.channel)
             if now - self.started_at > MAX_SESSION_S:
                 self.request_stop("limit")
             elif now - self.last_activity > IDLE_STOP_S:
@@ -567,6 +608,7 @@ async def stop(session: Session, reason: StopReason = "tool", announce: bool = F
     diag("translate", event="stop", session=session.session_id, reason=reason, seconds=round(seconds, 1),
          chunks_in=tr.chunks_in, chunks_gated=tr.chunks_gated,
          audio_out={ch: leg.audio_chunks for ch, leg in tr.legs.items()},
+         silent_out={ch: leg.silent_chunks for ch, leg in tr.legs.items()},
          est_usd=round(2 * seconds / 60 * PRICE_PER_MIN_USD, 4))
     if reason == "ended":  # the phone is gone: nobody to tell
         return facts
