@@ -188,7 +188,7 @@ async def speak_utterance(eco: economy.EconomySession) -> None:
 def test_the_three_roles_are_in_models_and_nowhere_else():
     assert DEFAULTS["transcribe"] == "gemini-3.5-transcribe"
     assert DEFAULTS["tts"] == "gemini-3.8-flash-lite-tts"
-    assert DEFAULTS["economy_text"] == DEFAULTS["read"]
+    assert DEFAULTS["economy_text"] == "gemini-3.8-flash"  # the cheaper Flash; read A is Gemini 4 Hydrogen
     import inspect
     assert "gemini-" not in inspect.getsource(economy)
 

@@ -37,7 +37,7 @@ DEFAULTS: dict[str, str] = {
     "transcribe": "gemini-3.5-transcribe",
     # The cheapest text-to-speech (Interactions API, 24 kHz PCM16, the format the phone already plays from Live).
     "tts": "gemini-3.8-flash-lite-tts",
-    # The text model that runs the AIRA agent and its tools in economy mode (the same Flash as "read").
+    # The text model that runs the AIRA agent and its tools in economy mode (the same Flash as "verify").
     "economy_text": "gemini-3.8-flash",
 }
 FALLBACKS: dict[str, str] = {"point": "gemini-3.8-flash", "count": "gemini-3.8-flash"}
