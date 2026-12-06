@@ -38,6 +38,7 @@ from fastapi.responses import JSONResponse, Response
 
 from aira_live import config
 from aira_live.diag import diag, trunc
+from aira_live.live_bridge import _in_progress
 from aira_live.system_lines import line as system_line
 from aira_live.prompt import LANG_NAME
 from aira_live.models import model_for
@@ -263,6 +264,7 @@ async def read_aloud(text: str, lang: str) -> tuple[bytes, str]:
     ``text`` aloud. Returns (24 kHz PCM, what the model's own transcript says it spoke)."""
     from google.genai import types
 
+    # No proactivity / affective / thinking fields: valid as it is on Gemini 4 Live and on 3.8 Live.
     cfg = types.LiveConnectConfig(response_modalities=["AUDIO"],
                                   output_audio_transcription=types.AudioTranscriptionConfig(),
                                   system_instruction=READER_PROMPT)
@@ -274,12 +276,14 @@ async def read_aloud(text: str, lang: str) -> tuple[bytes, str]:
             sc = msg.server_content
             if sc is None:
                 continue
+            # One message can hold several parts and the transcript too (Gemini 4 Live): take all of it.
             for part in (sc.model_turn.parts if sc.model_turn else []) or []:
                 if part.inline_data and part.inline_data.data:
                     pcm += part.inline_data.data
             if sc.output_transcription and sc.output_transcription.text:
                 said.append(sc.output_transcription.text)
-            if sc.turn_complete:
+            # Gemini 4 Live: a turn can end while the interaction goes on (interaction_status IN_PROGRESS).
+            if sc.turn_complete and not _in_progress(getattr(sc, "interaction_status", None)):
                 break
     return bytes(pcm), "".join(said)
 

@@ -5,8 +5,9 @@ Source of truth: the Firestore doc ``config/runtime`` in database ``aira`` with 
 and ``languages`` (list of BCP-47 codes: overrides the shops' expected languages).
 Values are cached for 60 s. A missing doc means "use the defaults"; a failed read keeps the last good
 values and retries after 10 s. A model override is only honoured when it names one of that role's own
-models in ``aira_live.models`` (its ``DEFAULTS`` or ``FALLBACKS`` entry), so the Live session can never be
-pointed at a non-Live model or ER-2 pointing at the Live model; anything else is ignored with one warning.
+models in ``aira_live.models`` (its ``DEFAULTS``, ``FALLBACKS`` or ``ROLLBACKS`` entry), so the Live session
+can never be pointed at a non-Live model or ER-2 pointing at the Live model; anything else is ignored with one
+warning. ``live_model`` may name the previous Live model (``ROLLBACKS``) to roll the voice back.
 
 Model priority (applied in ``models.model_for``): env ``AIRA_MODEL_<ROLE>`` > this doc > ``DEFAULTS``.
 
@@ -97,11 +98,12 @@ def _to_bool(value: Any) -> bool | None:
 
 
 def _role_models(field: str) -> set[str]:
-    """The models one field may name: its role's default and fallback (``live_model`` -> the Live model only)."""
+    """The models one field may name: its role's default, fallback and rollback model (``live_model`` -> Live
+    models only: the default and the one before it)."""
     from aira_live import models  # local import: models.model_for imports this module
 
     role = PARAM_ROLE[field]
-    return {m for m in (models.DEFAULTS.get(role), models.FALLBACKS.get(role)) if m}
+    return {m for m in (models.DEFAULTS.get(role), models.FALLBACKS.get(role), models.ROLLBACKS.get(role)) if m}
 
 
 def _reachable() -> bool:

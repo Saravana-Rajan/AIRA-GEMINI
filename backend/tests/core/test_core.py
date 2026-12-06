@@ -63,7 +63,7 @@ def test_settings_minimal_setup_env(monkeypatch):
 def test_model_router_defaults_fallback_and_override(monkeypatch):
     for role in ("LIVE", "POINT", "COUNT", "READ", "VERIFY"):
         monkeypatch.delenv(f"AIRA_MODEL_{role}", raising=False)
-    assert models.model_for("live") == "gemini-3.8-live"
+    assert models.model_for("live") == "gemini-4-live"
     assert models.model_for("point") == "gemini-robotics-er-2-preview"
     assert models.model_for("count") == "gemini-robotics-er-2-preview"
     assert models.model_for("read") == "gemini-3.8-flash"
@@ -74,6 +74,24 @@ def test_model_router_defaults_fallback_and_override(monkeypatch):
     assert models.fallback_for("read") is None
     monkeypatch.setenv("AIRA_MODEL_POINT", "gemini-3.8-flash")
     assert models.model_for("point") == "gemini-3.8-flash"
+
+
+def test_the_live_model_rolls_back_to_3_8_with_one_env_var(monkeypatch):
+    monkeypatch.delenv("AIRA_MODEL_LIVE", raising=False)
+    assert models.DEFAULTS["live"] == "gemini-4-live" and models.ROLLBACKS["live"] == "gemini-3.8-live"
+    monkeypatch.setenv("AIRA_MODEL_LIVE", models.ROLLBACKS["live"])
+    assert models.model_for("live") == "gemini-3.8-live"
+    monkeypatch.delenv("AIRA_MODEL_LIVE")
+    assert models.model_for("live") == "gemini-4-live"
+
+
+def test_live_model_families():
+    assert models.live_uses_gemini_3_protocol("gemini-4-live")
+    assert not models.live_uses_gemini_3_protocol("gemini-3.8-live")   # ADK knows 3.x by itself
+    assert not models.live_uses_gemini_3_protocol("gemini-4-flash")    # not a Live model
+    assert models.live_wants_proactivity_field("gemini-live-2.5-flash-native-audio")
+    for modern in ("gemini-4-live", "gemini-3.8-live", "gemini-5-live"):
+        assert not models.live_wants_proactivity_field(modern)
 
 
 # ---------- db ----------

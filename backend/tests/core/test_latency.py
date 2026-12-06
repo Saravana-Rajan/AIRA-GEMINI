@@ -78,7 +78,7 @@ async def test_frame_wait_is_logged(mk_session, diag_lines):
 
 
 # ---------- 2. quick turn end (VAD) ----------
-def test_vad_ends_the_turn_quickly_and_keeps_proactive_audio():
+def test_vad_ends_the_turn_quickly_and_leaves_proactive_audio_to_the_model():
     from google.adk.agents.run_config import RunConfig
     from google.genai import types
 

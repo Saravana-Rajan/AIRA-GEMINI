@@ -234,6 +234,59 @@ def test_translate_adk_event():
     assert out[3].more is False  # no interaction_status reported: turn_complete is terminal
 
 
+def test_translate_one_event_with_audio_parts_transcript_and_turn_complete():
+    """Gemini 4 Live: one server event can hold several parts and the transcript. All of it is processed."""
+    def audio(data):
+        return SimpleNamespace(inline_data=SimpleNamespace(mime_type="audio/pcm;rate=24000", data=data), text=None)
+
+    ev = SimpleNamespace(
+        interrupted=False,
+        input_transcription=None,
+        output_transcription=SimpleNamespace(text="Total 60 rupees", finished=True),
+        content=SimpleNamespace(parts=[audio(b"a1"), SimpleNamespace(inline_data=None, text="Total 60 rupees"),
+                                       audio(b"a2"), audio(b"")]),
+        live_session_resumption_update=None,
+        go_away=None,
+        turn_complete=True,
+        interaction_status="IDLE",
+    )
+    out = translate(ev)
+    assert [e.kind for e in out] == ["output_transcript", "audio", "audio", "turn_complete"]
+    assert out[0].text == "Total 60 rupees" and out[0].final is True
+    assert [e.audio for e in out if e.kind == "audio"] == [b"a1", b"a2"]   # every audio part, in order
+    assert out[-1].more is False
+
+
+def test_translate_one_event_with_both_transcripts_and_audio():
+    ev = SimpleNamespace(
+        input_transcription=SimpleNamespace(text="paal evlo", finished=True),
+        output_transcription=SimpleNamespace(text="30", finished=False),
+        content=SimpleNamespace(parts=[SimpleNamespace(inline_data=SimpleNamespace(mime_type="audio/pcm", data=b"x"))]),
+    )
+    assert [e.kind for e in translate(ev)] == ["input_transcript", "output_transcript", "audio"]
+
+
+async def test_bridge_plays_the_audio_and_shows_the_transcript_of_one_multi_part_event(mk_session):
+    """Through the bridge: the audio and the transcript of the same event both reach the phone."""
+    s, rec = mk_session()
+    b = FakeBackend()
+    bridge = LiveBridge(s, lambda: b, "prompt", [])
+    await bridge.start()
+    ev = SimpleNamespace(
+        output_transcription=SimpleNamespace(text="Vanakkam", finished=True),
+        content=SimpleNamespace(parts=[
+            SimpleNamespace(inline_data=SimpleNamespace(mime_type="audio/pcm;rate=24000", data=b"\x01\x02")),
+            SimpleNamespace(inline_data=SimpleNamespace(mime_type="audio/pcm;rate=24000", data=b"\x03\x04"))]),
+        turn_complete=True,
+    )
+    for live_event in translate(ev):
+        b.push(live_event)
+    await wait_until(lambda: len(_of(rec, "audio")) == 2 and _of(rec, "transcript"))
+    assert [base64.b64decode(m.pcm24) for m in _of(rec, "audio")] == [b"\x01\x02", b"\x03\x04"]
+    assert any(m.text == "Vanakkam" and m.role == "aira" for m in _of(rec, "transcript"))
+    await bridge.close()
+
+
 # ---------- robustness ----------
 def test_translate_go_away_interrupted_and_ignores_non_audio_parts():
     ev = SimpleNamespace(
@@ -624,7 +677,10 @@ async def test_adk_backend_wires_run_live(mk_session, monkeypatch):
     await backend.start("SYSTEM PROMPT {not a template}", [tool], "h7")
     agent, app_name = calls["runner"]
     from aira_live.models import model_for
-    assert agent.model == model_for("live") and agent.tools == [tool]
+    assert agent.model == model_for("live") == "gemini-4-live" and agent.tools == [tool]
+    # Gemini 4 Live: no affective dialogue flag, no proactivity field (false is an error), no thinking config.
+    assert set(agent.kw) == {"name", "model", "instruction", "tools"}
+    assert not {"enable_affective_dialog", "proactivity", "thinking_config"} & set(calls["run_live"]["run_config"].kw)
     assert calls["create_session"] == (app_name, "u1")
     rc = calls["run_live"]["run_config"]
     assert rc.streaming_mode == "bidi" and rc.response_modalities == ["AUDIO"]

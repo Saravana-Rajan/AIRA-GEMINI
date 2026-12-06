@@ -119,6 +119,17 @@ async def test_a_bad_report_never_ends_the_session():
     await nav.close()
 
 
+def test_the_nav_session_runs_on_the_live_model_without_a_setting_of_its_own(monkeypatch):
+    """The navigation session follows the ``live`` role: gemini-4-live, or the rollback set for the voice."""
+    import inspect
+
+    from aira_live import models
+
+    assert 'model_for("live")' in inspect.getsource(nav_session._default_connect)
+    monkeypatch.delenv("AIRA_MODEL_LIVE", raising=False)
+    assert models.model_for("live") == "gemini-4-live"
+
+
 def test_the_nav_session_is_live_only_and_silent():
     from google.genai import types
     decl = nav_session._nav_declaration(types)

@@ -1,14 +1,20 @@
 """The ONLY place model IDs are written.
 
 Priority (build overrides §7): env ``AIRA_MODEL_<ROLE>`` > the Firestore ``config/runtime`` doc
-(``remote_config.override_for_role``, validated against this role's own models) > ``DEFAULTS``."""
+(``remote_config.override_for_role``, validated against this role's own models) > ``DEFAULTS``.
+
+Rolling the voice back: ``AIRA_MODEL_LIVE=gemini-3.8-live`` on the service, or ``live_model`` in the Firestore doc
+(``ROLLBACKS``). The Live config follows the model in use (``live_wants_proactivity_field``,
+``live_uses_gemini_3_protocol``)."""
 import os
 from typing import Literal
 
 Role = Literal["live", "point", "count", "read", "verify", "embed", "describe"]
 
 DEFAULTS: dict[str, str] = {
-    "live": "gemini-3.8-live",
+    # Gemini 4 Live (stable). Moving from gemini-3.8-live changes only this string on the wire: same price, 1 fps
+    # JPEG video, function calling, session resumption and sliding-window compression are all kept.
+    "live": "gemini-4-live",
     "point": "gemini-robotics-er-2-preview",
     "count": "gemini-robotics-er-2-preview",
     "read": "gemini-3.8-flash",
@@ -24,6 +30,12 @@ DEFAULTS: dict[str, str] = {
     "describe": "gemini-3.8-flash",
 }
 FALLBACKS: dict[str, str] = {"point": "gemini-3.8-flash", "count": "gemini-3.8-flash"}
+# The model a role ran on before its current default: still a valid override (env or ``config/runtime``), so ops
+# can go back without a deploy. Not a ``fallback``: nothing switches to it by itself.
+ROLLBACKS: dict[str, str] = {"live": "gemini-3.8-live"}
+# Live model families (id prefixes): the session config depends on them (see the predicates below).
+_LIVE_LEGACY = ("gemini-live-2.5", "gemini-2.5-flash-native-audio", "gemini-2.5-flash-live")
+_LIVE_4 = "gemini-4-live"
 
 
 def model_for(role: Role) -> str:
@@ -34,3 +46,16 @@ def model_for(role: Role) -> str:
 
 def fallback_for(role: Role) -> str | None:
     return FALLBACKS.get(role)
+
+
+def live_wants_proactivity_field(model: str) -> bool:
+    """Only the legacy (2.5) Live models need ``proactivity`` asked for. From 3.8 Live on it is built in (4 Live:
+    always on, and ``proactive_audio=false`` is an error) and ``enable_affective_dialog`` is gone, so neither
+    legacy field is sent to them, nor to a Live model this list does not know."""
+    return model.startswith(_LIVE_LEGACY)
+
+
+def live_uses_gemini_3_protocol(model: str) -> bool:
+    """Gemini 4 Live speaks the same Live protocol as 3.x Live ("change only the model string"). google-adk
+    (checked: 2.11 and 2.16) only knows ids starting ``gemini-3.``, see ``live_bridge.teach_adk_gemini_4_live``."""
+    return model.startswith(_LIVE_4)
