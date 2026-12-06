@@ -64,6 +64,7 @@ VAD_START_MS = 120       # this much speech starts an utterance
 VAD_SILENCE_MS = 700     # this much silence after speech ends it
 VAD_PREROLL_MS = 200     # audio kept from before the speech started
 VAD_MAX_S = 20.0         # an utterance is cut here (the timeout)
+SILENCE_RMS = 100        # an utterance quieter than this overall is not sent to speech-to-text at all
 
 
 def _rms(frame: bytes) -> float:
@@ -224,6 +225,8 @@ async def _transcribe_flash(wav: bytes, bases: list[str], vocabulary=()) -> str:
 async def transcribe(pcm16: bytes, languages, vocabulary=()) -> str:
     """One utterance (16 kHz PCM16) -> its text, in the spoken language. Gemini Transcribe when it supports the
     expected ``languages``; the Flash read model otherwise, and also when Transcribe fails."""
+    if _rms(pcm16) < SILENCE_RMS:  # near-digital silence: a Flash read invents words for it (real API, 2026-12-06)
+        return ""
     route, codes = transcribe_route(languages)
     wav = wav_bytes(pcm16)
     started = time.perf_counter()

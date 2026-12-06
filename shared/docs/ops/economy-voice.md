@@ -96,7 +96,9 @@ on real traffic before quoting a saving.
 ## Limits
 
 - Higher latency. A turn waits for the end of speech (700 ms of silence), then transcription, then the text
-  model and its tools, then the first TTS audio. Expect a few seconds; Live answers in about one to two.
+  model and its tools, then the first TTS audio. Measured on the real API (2026-12-06): about 10-13 s from the
+  end of speech to the first audio (each stage has a floor of about 3 s); Gemini 4 Live answers in about 1 s.
+  Use economy voice for quiet routine moments and weak networks, not for a live customer conversation.
 - No barge-in. The mic is ignored while a turn is being answered and while AIRA's speech is playing. A talk tap
   or a long-press Stop cuts the answer.
 - No camera. Camera questions hand back to Live (above); the first answer after a handback waits for Live to
@@ -108,13 +110,13 @@ on real traffic before quoting a saving.
 - The reply-language lock of the Live bridge is not applied.
 - The safety check adds a model call when the reply has Tamil or Hindi number words.
 
-## Not yet checked against the real API
+## Checked against the real API (2026-12-06)
 
-Everything is tested with fakes. Before turning the flag on in production, check with a real key:
+1. `gemini-3.5-transcribe`: Hindi and English transcribed exactly; silence and noise give an empty string.
+2. Flash fallback on Tamil: Tamil script, nothing added, not translated. Digital silence made it invent words, so
+   an utterance quieter than `SILENCE_RMS` is no longer sent to speech-to-text.
+3. TTS streaming (`gemini-3.8-flash-lite-tts`): 24 kHz audio frames in Tamil, Hindi and English, no errors.
+4. A full turn through `EconomySession`: the text agent called `price_query` and answered with the catalog price.
 
-1. `gemini-3.5-transcribe` on the Interactions API with a WAV (16 kHz mono) and `language_codes` for Hindi and
-   English.
-2. The Flash fallback on Tamil speech: verbatim text in Tamil script, nothing added.
-3. TTS streaming: the `step.delta` audio events arrive and play on the phone without gaps.
-4. The text agent on `gemini-3.8-flash` through ADK `Runner.run_async` with the full tool list.
-5. A handback: Live resumes with the saved handle and answers the replayed question.
+Still to check on a phone: a handback to Live resuming with the saved handle, and the loudness threshold in a
+real shop.

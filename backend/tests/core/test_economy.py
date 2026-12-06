@@ -686,3 +686,13 @@ def test_flag_on_gives_live_the_tool_and_hello_economy_never_opens_live(real_mod
         assert base64.b64decode([m for m in got if m["t"] == "audio"][0]["pcm24"]) == b"\x05\x00" * 50
         assert real_mode.agents[0].asked[1] == "price of curd" and real_mode.backends == []
     assert real_mode.agents[0].closed
+
+
+async def test_silence_is_not_sent_to_speech_to_text(monkeypatch):
+    """Real API, 2026-12-06: a Flash read of digital silence invents words, so silence never reaches a model."""
+    async def boom(*a, **k):
+        raise AssertionError("no speech-to-text call for silence")
+    monkeypatch.setattr(economy, "_transcribe_api", boom)
+    monkeypatch.setattr(economy, "_transcribe_flash", boom)
+    assert await economy.transcribe(bytes(32000), ["ta"]) == ""
+    assert await economy.transcribe(bytes(32000), ["hi", "en"]) == ""
