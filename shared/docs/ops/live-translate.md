@@ -47,7 +47,9 @@ mic 16 kHz PCM  ------------>  both translation sessions (never the conversation
   - a stop phrase heard in the input transcription: "stop translation", "மொழிபெயர்ப்பை நிறுத்து",
     "अनुवाद बंद करो" anywhere in an utterance, or "நிறுத்து" / "बंद करो" / "stop" as the whole utterance
     (optionally with "AIRA"). Inside a sentence those short words are ordinary shop talk ("पंखा बंद करो")
-    and do not stop it;
+    and do not stop it. Phrases are compared without spaces and with "ப்ப" read as "ப", because the model
+    respells them ("மொழி பெயர்ப்பை", "மொழிப்பெயர்ப்பை"). A lone "நிறுத்து" is not transcribed reliably
+    (section 6): say "stop", "நிறுத்துங்க" or long-press;
   - the long-press stop on the phone;
   - `translate_stop` (the owner typed the request, or asked AIRA after the mode ended some other way);
   - nobody spoke for 2 minutes, or the mode has run for 10 minutes (the owner can ask again);
@@ -100,7 +102,7 @@ for the 10-minute cap. The conversation session keeps running (and is billed) as
 - **Echo.** The phone's echo cancellation (`echoCancellation: true` on the microphone) is what keeps a
   translation from being heard and translated back. `AIRA_TRANSLATE_ECHO_GATE=1` adds a server-side gate
   that drops microphone audio while a translation is estimated to be playing. It is off by default because
-  the translation starts while the speaker is still talking (about 2.6 s after he starts, measured), so the
+  the translation starts while the speaker is still talking (about 1.7 to 2.9 s after he starts, measured), so the
   gate cuts the rest of a long sentence; turn it on only for a loud speakerphone that feeds back.
 - **The voice** is the model's default (it imitates the speaker's voice). No voice is configured.
 - **Language detection** may struggle with a heavy accent, rapid switching, or a sentence that mixes both
@@ -113,22 +115,44 @@ for the 10-minute cap. The conversation session keeps running (and is billed) as
 
 ## 6. Verified, and not yet
 
-Verified on the real API (google-genai 2.29, 2026-12-06): `client.aio.live.connect(model="gemini-4-live-translate",
-config=LiveConnectConfig(response_modalities=["AUDIO"], translation_config=TranslationConfig(target_language_code="ta"),
-input_audio_transcription=..., output_audio_transcription=...))`, 3200-byte 16 kHz chunks every 100 ms through
-`send_realtime_input(audio=Blob(..., mime_type="audio/pcm;rate=16000"))`; Hindi in, correct Tamil audio and
-both transcripts out, first audio about 2.6 s after speech starts.
+Verified on the real API (google-genai 2.29, `gemini-4-live-translate`, 2026-12-06):
+
+- **The connection.** `client.aio.live.connect(model="gemini-4-live-translate",
+  config=LiveConnectConfig(response_modalities=["AUDIO"], translation_config=TranslationConfig(target_language_code="ta"),
+  input_audio_transcription=..., output_audio_transcription=...))`, 3200-byte 16 kHz chunks every 100 ms through
+  `send_realtime_input(audio=Blob(..., mime_type="audio/pcm;rate=16000"))`.
+- **Both legs at once, one speaker only.** With `echo_target_language=False` on both sessions, Hindi speech
+  comes out as correct Tamil from `to_owner` only, and Tamil speech as correct Hindi from `to_customer` only.
+  First audio arrives about 1.7 to 2.9 s after speech starts.
+- **The leg that is not translating is not quiet on the wire**: it streams digital-silence audio chunks
+  all the time (rms about 0.8). Fix 1 below.
+- **No end marks on the translation**: the API sends neither `finished` on `output_transcription` nor
+  `turn_complete`. Fix 2 below.
+- **Stop phrases are respelled** by the transcription: "மொழி பெயர்ப்பை நிறுத்து", "மொழிப்பெயர்ப்பை நிறுத்து.",
+  "Niruthu.", "நிறுத்துங்க.", "stop translation.", "बंद करो". Fix 3 below. A lone "நிறுத்து" is unreliable:
+  the word is short and comes back in Latin letters or otherwise changed, so tell the owner to say
+  **"stop"** or **"நிறுத்துங்க"**, or to **long-press**.
+
+Fixes applied after that run (each has a test in `backend/tests/core/test_translate.py`):
+
+1. **Silence is dropped.** A translation audio chunk whose loudest int16 sample is below 200
+   (`SILENCE_PEAK`) is not activity (so the 2-minute idle stop fires), does not extend the estimated
+   playback (the echo gate) and is not sent to the phone. The stop log line counts them as `silent_out`.
+2. **Captions are finalised by a pause.** A translation's caption with no end mark is sent as final
+   (`transcript {role:"aira", channel, final:true}`, plus the `aira="transcript"` log line) 1.5 s
+   (`PARTIAL_FINAL_S`) after its last fragment, by the same watchdog that already does this for what was heard.
+3. **Stop matching tolerates respelling.** Both sides are compared without spaces and with "ப்ப" read as
+   "ப"; "niruthu", "niruththu", "nirutthu", "nirutha" count as "நிறுத்து". Short words still count only as
+   the whole utterance ("पंखा बंद करो" does not stop the mode).
 
 Covered by tests with fake connections only (`backend/tests/core/test_translate.py`,
 `frontend/app/test/translator.test.tsx`), still to be tried on the real API and a real phone:
 
-1. `echo_target_language=False` on both sessions at once: the owner's Tamil must produce Hindi audio and no
-   Tamil audio, and the other way round.
-2. Whether `input_transcription` carries `finished`, and how soon: the stop phrase is acted on at
-   `finished`, at `turn_complete`, or 1.5 s after the last fragment, whichever comes first.
-3. The stop phrases as the model actually transcribes them (spelling, script, punctuation) in Tamil and Hindi.
-4. The whole path through Gemini Live: "translate to Hindi" must call `translate_start`, and AIRA's one-line
+1. Fixes 1 to 3 themselves against the real API (they were written from its recorded behaviour, then
+   tested with fake connections).
+2. Two people talking over each other or switching quickly (only one speaker at a time was verified).
+3. The whole path through Gemini Live: "translate to Hindi" must call `translate_start`, and AIRA's one-line
    confirmation must not be translated to the customer (the phone's echo cancellation).
-5. Echo on a real phone speaker at shop volume, with and without `AIRA_TRANSLATE_ECHO_GATE=1`.
-6. The conversation session staying alive through 10 minutes without microphone audio.
-7. The languages of the second group in section 3.
+4. Echo on a real phone speaker at shop volume, with and without `AIRA_TRANSLATE_ECHO_GATE=1`.
+5. The conversation session staying alive through 10 minutes without microphone audio.
+6. The languages of the second group in section 3.
