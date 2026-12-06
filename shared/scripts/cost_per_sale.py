@@ -9,15 +9,15 @@ Usage (from the repo root):
 
 Prices: Gemini API paid tier, https://ai.google.dev/gemini-api/docs/pricing, checked 2026-10-11:
   - gemini-robotics-er-2-preview  $1.00 in / $5.00 out per 1M tokens (promotional, through 2026-12-31)
-  - gemini-3.8-flash and gemini-3.6-flash  $0.75 in / $3.75 out per 1M tokens (through 2026-12-31)
+  - gemini-4-hydrogen (read A)  $1.50 in / $7.50 out per 1M tokens (checked 2026-12-06)
+  - gemini-3.8-flash (read B)  $0.75 in / $3.75 out per 1M tokens (through 2026-12-31; $1.50 / $7.50 from 2027-01-01)
   - gemini-4-live audio  $0.005 per minute in / $0.018 per minute out
 Thinking tokens are billed at the output rate, so every vision call adds a thinking allowance that follows
 the thinking level the code asks for (vision/count.py "high", cash.py and invoice.py "medium", identify.py
 and point.py "low"). THINKING_TOKENS are planning allowances, not measurements: replace them with the
 usage_metadata.thoughts_token_count logged by the bench runs before quoting.
-Model IDs live only in backend/aira_live/models.py; this script prices the roles, not the IDs. Read B
-runs gemini-3.6-flash, priced the same as 3.8 Flash on the page above (FLASH_B kept separate in case that
-changes). Cloud Run / Firestore / Hosting are shared across shops and excluded here (say so on the slide).
+Model IDs live only in backend/aira_live/models.py; this script prices the roles, not the IDs. Read A
+runs gemini-4-hydrogen and read B gemini-3.8-flash, so the two reads are priced separately (FLASH_A / FLASH_B). Cloud Run / Firestore / Hosting are shared across shops and excluded here (say so on the slide).
 """
 from __future__ import annotations
 
@@ -27,8 +27,8 @@ from dataclasses import dataclass
 PRICE_SOURCE = "https://ai.google.dev/gemini-api/docs/pricing (checked 2026-10-11)"
 USD_PER_1M = {
     "er2_in": 1.00, "er2_out": 5.00,          # gemini-robotics-er-2-preview, through 2026-12-31
-    "flash_a_in": 0.75, "flash_a_out": 3.75,  # gemini-3.8-flash (read A), through 2026-12-31
-    "flash_b_in": 0.75, "flash_b_out": 3.75,  # gemini-3.6-flash (read B), through 2026-12-31
+    "flash_a_in": 1.50, "flash_a_out": 7.50,  # gemini-4-hydrogen (read A), checked 2026-12-06
+    "flash_b_in": 0.75, "flash_b_out": 3.75,  # gemini-3.8-flash (read B), through 2026-12-31
 }
 LIVE_AUDIO_IN_PER_MIN = 0.005   # USD, gemini-4-live audio input (same price as gemini-3.8-live)
 LIVE_AUDIO_OUT_PER_MIN = 0.018  # USD, gemini-4-live audio output
@@ -50,7 +50,7 @@ def er2_call(role: str = "identify", image_tokens: int = IMAGE_TOKENS, out_token
 
 
 def flash_call(read: str = "a", image_tokens: int = IMAGE_TOKENS, out_tokens: int = OUT_TOKENS) -> float:
-    """One Flash read ("a" = gemini-3.8-flash, "b" = gemini-3.6-flash) with the "medium" thinking allowance."""
+    """One Flash read ("a" = gemini-4-hydrogen, "b" = gemini-3.8-flash) with the "medium" thinking allowance."""
     out = out_tokens + THINKING_TOKENS["read"]
     return (image_tokens * USD_PER_1M[f"flash_{read}_in"] + out * USD_PER_1M[f"flash_{read}_out"]) / 1e6
 

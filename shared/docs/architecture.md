@@ -37,7 +37,7 @@ flowchart LR
   TOOLS --> CONFIRM
   TOOLS --> VISION
   VISION --> ER2["gemini-robotics-er-2-preview<br/>fallback gemini-3.8-flash"]
-  VISION --> READS["read A: gemini-3.8-flash<br/>read B: gemini-3.6-flash"]
+  VISION --> READS["read A: gemini-4-hydrogen<br/>read B: gemini-3.8-flash"]
   CONFIRM -->|"only after a spoken yes"| BIZ
   TOOLS --> BIZ
   JOBS --> BIZ
@@ -79,8 +79,8 @@ flowchart LR
 | `live` | `gemini-4-live` | Listens, speaks, can be interrupted, calls tools. Answers in the language of the last utterance and switches with the speaker; no default language |
 | `point`, `count` | `gemini-robotics-er-2-preview` | Finds a product in the frame, counts packs, checks the pack in his hand |
 | fallback for `point`, `count` | `gemini-3.8-flash` | Used when ER 2 is slow or failing |
-| `read` | `gemini-3.8-flash` | Invoice and cash: read A |
-| `verify` | `gemini-3.6-flash` | Invoice and cash: read B. A different model generation, so the two reads do not fail the same way |
+| `read` | `gemini-4-hydrogen` | Invoice and cash: read A |
+| `verify` | `gemini-3.8-flash` | Invoice and cash: read B. A different model generation, so the two reads do not fail the same way |
 
 Coordinates are `[y, x]` for a point and `[ymin, xmin, ymax, xmax]` for a box, normalised to 0–1000. All speech comes from Gemini Live. The vision models return structured data only.
 

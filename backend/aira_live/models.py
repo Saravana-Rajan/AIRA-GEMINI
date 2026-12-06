@@ -17,9 +17,11 @@ DEFAULTS: dict[str, str] = {
     "live": "gemini-4-live",
     "point": "gemini-robotics-er-2-preview",
     "count": "gemini-robotics-er-2-preview",
-    "read": "gemini-3.8-flash",
-    # A different model generation than read A, so the two reads are not correlated (build overrides §7).
-    "verify": "gemini-3.6-flash",
+    # Read A: Gemini 4 Hydrogen, the everyday Gemini 4 model (image + JSON schema + thinking_level low/medium/high;
+    # checked on the real API 2026-12-06). Read B stays on Gemini 3.8 Flash: a different model generation than
+    # read A, so the two reads are not correlated (build overrides §7).
+    "read": "gemini-4-hydrogen",
+    "verify": "gemini-3.8-flash",
     # Text embeddings for Firestore vector search (aira_live.embeddings). Verified against the Gemini API
     # embeddings docs on 2026-10-12 (ai.google.dev/gemini-api/docs/embeddings): the API offers
     # "gemini-embedding-2" (multimodal, no task_type: the task goes in the text) and the older text-only

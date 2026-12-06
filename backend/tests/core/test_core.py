@@ -66,9 +66,10 @@ def test_model_router_defaults_fallback_and_override(monkeypatch):
     assert models.model_for("live") == "gemini-4-live"
     assert models.model_for("point") == "gemini-robotics-er-2-preview"
     assert models.model_for("count") == "gemini-robotics-er-2-preview"
-    assert models.model_for("read") == "gemini-3.8-flash"
+    assert models.model_for("read") == "gemini-4-hydrogen"
     # Build overrides §7: verify is a different model generation than read A.
-    assert models.model_for("verify") == "gemini-3.6-flash"
+    assert models.model_for("verify") == "gemini-3.8-flash"
+    assert models.model_for("read").split("-")[1] != models.model_for("verify").split("-")[1]
     assert models.fallback_for("point") == "gemini-3.8-flash"
     assert models.fallback_for("count") == "gemini-3.8-flash"
     assert models.fallback_for("read") is None

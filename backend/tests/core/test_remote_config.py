@@ -120,7 +120,7 @@ def test_model_override_must_be_one_of_the_roles_own_models():
     """A model listed for another role is not a valid override: live on a Flash model, or ER-2 pointing on the
     Live model, would break every session."""
     rc._cache.update({"live_model": models.FALLBACKS["point"], "pointing_model": models.DEFAULTS["live"],
-                      "count_model": models.DEFAULTS["verify"]})
+                      "count_model": models.DEFAULTS["read"]})
     assert rc.override_for_role("live") is None
     assert rc.override_for_role("point") is None
     assert rc.override_for_role("count") is None
