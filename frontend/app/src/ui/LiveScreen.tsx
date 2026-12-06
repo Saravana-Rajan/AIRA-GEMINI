@@ -19,6 +19,7 @@ import { CameraToggle } from "./CameraPreview";
 import { SURFACE_LABEL } from "./Screen";
 import { LABELS } from "../i18n/strings";
 import { captionTail, type CountProgress } from "./view";
+import { channelLabel } from "./translator";
 import type { ScreenState } from "./screenState";
 
 /** Helper-facing control names (English, like the camera card's own text). */
@@ -92,7 +93,7 @@ export function LiveScreen({
           ) : null}
           {airaText ? (
             <span class="live__bubble live__bubble--aira" data-testid="live-aira">
-              <span class="live__who">{LABELS.aira[lang]}</span>
+              <span class="live__who">{state.captionFor ? channelLabel(state.captionFor, lang) : LABELS.aira[lang]}</span>
               <span class="live__text">{captionTail(airaText, max)}</span>
             </span>
           ) : null}

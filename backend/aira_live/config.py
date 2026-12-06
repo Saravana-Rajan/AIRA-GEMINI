@@ -103,6 +103,15 @@ class Settings:
     # economy_mode tool) or the app (hello.economy) may switch routine turns to speech -> text -> the same agent
     # on a text model -> speech, with the Gemini Live session closed. Off by default: no tool, no path.
     economy: bool = False
+    # AIRA_TRANSLATE=1: translator mode (aira_live.translate, shared/docs/ops/live-translate.md): the Live tools
+    # translate_start / translate_stop, and two speech-to-speech translation sessions fed from the phone's
+    # microphone while it is on. Off by default: the tools are not registered and no translation session opens.
+    translate: bool = False
+    # AIRA_TRANSLATE_ECHO_GATE=1: while a translation is playing on the phone, the microphone is not fed to the
+    # translators, so a loud speaker is never translated back. Off by default: the translation starts while the
+    # speaker is still talking (measured on the real API: about 2.6 s after he starts), so the gate would cut
+    # the rest of a long sentence; the phone's own echo cancellation is the first defence.
+    translate_echo_gate: bool = False
 
 
 def _env(name: str) -> str | None:
@@ -142,4 +151,6 @@ def load() -> Settings:
         torch=os.getenv("AIRA_TORCH", "0") == "1",
         lowlight=os.getenv("AIRA_LOWLIGHT", "0") == "1",
         economy=os.getenv("AIRA_ECONOMY", "0") == "1",
+        translate=os.getenv("AIRA_TRANSLATE", "0") == "1",
+        translate_echo_gate=os.getenv("AIRA_TRANSLATE_ECHO_GATE", "0") == "1",
     )

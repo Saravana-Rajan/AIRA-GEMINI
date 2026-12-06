@@ -17,6 +17,144 @@ Build with Gemini · PS 04: Open Innovation, Real-World Voice AI with Google Gem
 
 It runs in the phone's browser, sees through the camera, talks in whatever language the owner speaks (Tamil, English, Hindi or any other, switching when they switch), and runs the shop by voice. The owner keeps their dignity and their independence; the business keeps a correct stock book and a correct cash box.
 
+## New for Build with Gemini (Dec 2026)
+
+Everything below was added for PS 04 (Open Innovation: Real-World Voice AI with Google Gemini). Numbers marked **measured** come from our own app talking to the real Gemini API; anything we have not measured says **to be measured**.
+
+| What is new | Model | Switch | Measured on our app |
+|---|---|---|---|
+| The voice | `gemini-4-live` | default; roll back with `AIRA_MODEL_LIVE=gemini-3.8-live` | connect 0.21 s · first audio 0.53 s (English), 1.6 s (Tamil) |
+| Translator mode | `gemini-4-live-translate` | `AIRA_TRANSLATE=1` | Hindi → Tamil translated correctly; speech started 2.6 s after the customer began speaking |
+| Economy voice | `gemini-3.5-transcribe` or Gemini Flash → text model → `gemini-3.8-flash-lite-tts` | `AIRA_ECONOMY=1` | to be measured |
+| Double reads | `gemini-4-hydrogen` (read A) + `gemini-3.8-flash` (read B) | default | invoice double read 7.8 s |
+| Visible latency | none (measured on the phone, shown on the dashboard) | default | one badge per turn on the dashboard Live page |
+
+### 1. Gemini 4 Live is the voice
+
+AIRA's voice is now `gemini-4-live`: native audio in and out, the phone camera as realtime video, and function calling for every shop action.
+
+- **Measured, real API, our app:** the Live session connects in **0.21 s**; AIRA's first audio arrives **0.53 s** after an English turn and **1.6 s** after a Tamil turn.
+- **Google's claim, not ours:** the [launch post](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-live-gemini-4-live-translate/) says Gemini 4 Live is 3x faster than 3.8 Live. We have not run a side-by-side comparison of the two models (to be measured).
+- **Rollback:** set `AIRA_MODEL_LIVE=gemini-3.8-live` on the Cloud Run service (or `live_model` in the Firestore `config/runtime` doc). The model ID is one string in `backend/aira_live/models.py`; nothing else changes.
+
+### 2. Translator mode (Gemini 4 Live Translate)
+
+A customer who speaks a different language from the owner can still be served. With `AIRA_TRANSLATE=1`, AIRA opens two one-way `gemini-4-live-translate` streams:
+
+- **customer → owner's language** (the owner hears the customer in their own language)
+- **owner → customer's language** (the customer hears the owner in theirs)
+
+Gemini 4 Live Translate covers 70+ languages, including Tamil, Hindi, English, Telugu, Kannada and Malayalam (`ta`, `hi`, `en`, `te`, `kn`, `ml`).
+
+- **Measured, real API:** a Hindi-speaking customer was translated to Tamil correctly, and the Tamil speech started **2.6 s after the customer began speaking**.
+- **Cost:** about **$0.037 per minute per stream**, so about $0.074 per minute while both directions are open.
+- Other language pairs: to be measured.
+
+### 3. Economy voice
+
+For shops where cost matters more than the fastest turn, `AIRA_ECONOMY=1` replaces the Live session with a three-step pipeline that keeps the **same AIRA agent and the same tools**:
+
+1. **Speech to text:** `gemini-3.5-transcribe` for Hindi and English; Gemini Flash for Tamil, because Transcribe does not support `ta-IN`.
+2. **Reasoning and actions:** the same AIRA agent, prompt and tools, on a text model. Confirmations, Firestore transactions and the safety checks are unchanged.
+3. **Text to speech:** `gemini-3.8-flash-lite-tts`.
+
+Economy voice is audio only: a request that needs the camera is handed back to the Live session. Details: [shared/docs/ops/economy-voice.md](shared/docs/ops/economy-voice.md).
+
+Latency and cost per minute of the economy path: to be measured.
+
+### 4. Reads: two model generations must agree
+
+Invoices, cash and "read this" are read twice and spoken only when both reads agree:
+
+- **Read A:** `gemini-4-hydrogen`
+- **Read B:** `gemini-3.8-flash`
+
+The two reads come from different model generations so they do not fail the same way. **Measured:** an invoice double read takes **7.8 s**. Agreement rate and error rate across a set of invoices: to be measured.
+
+### 5. Visible latency
+
+The dashboard **Live** page shows the response latency of the followed session: a badge at the top of the conversation for the last turn ("Response 0.42 s") and the same figure beside each AIRA reply, with the tool time shown separately when a tool ran. It is how long AIRA took to start answering; the values are measured, not estimated.
+
+### Voice paths
+
+```mermaid
+flowchart LR
+    Owner["Owner's phone<br/>mic + camera + earphone"]
+    Customer["Customer<br/>speaks another language"]
+
+    subgraph CR["aira-live on Cloud Run"]
+        direction TB
+
+        subgraph LIVE["Live voice (default)"]
+            GL["gemini-4-live<br/>audio in, audio out, 1 fps video"]
+        end
+
+        subgraph TR["Translator mode (AIRA_TRANSLATE=1)"]
+            T1["gemini-4-live-translate<br/>customer → owner's language"]
+            T2["gemini-4-live-translate<br/>owner → customer's language"]
+        end
+
+        subgraph ECO["Economy voice (AIRA_ECONOMY=1)"]
+            direction LR
+            STT["Speech to text<br/>gemini-3.5-transcribe (hi, en)<br/>Gemini Flash (ta)"]
+            AG["AIRA agent on a text model"]
+            TTS["gemini-3.8-flash-lite-tts"]
+            STT --> AG --> TTS
+        end
+
+        TOOLS["AIRA tools + business engine<br/>confirm before consequence"]
+        READS["Double read<br/>gemini-4-hydrogen (A) + gemini-3.8-flash (B)"]
+    end
+
+    FS[("Firestore<br/>stock, ledger, sales, orders")]
+    DASH["Owner dashboard, Live page<br/>latency badge per turn"]
+
+    Owner <-->|audio| GL
+    Owner -->|audio| STT
+    TTS -->|audio| Owner
+    Customer -->|speech| T1 -->|translated audio| Owner
+    Owner -->|speech| T2 -->|translated audio| Customer
+
+    GL -->|function calls| TOOLS
+    AG -->|function calls| TOOLS
+    TOOLS --> READS
+    TOOLS -->|transactions| FS
+    FS --> DASH
+    Owner -.->|turn latency| DASH
+```
+
+## Problem-statement fit
+
+PS 04 asks for the full loop: Voice → Understanding → Gemini Reasoning → Action Execution → Measurable Outcome. How AIRA answers its four questions:
+
+| PS 04 asks | AIRA |
+|---|---|
+| **Target user and setting** | A blind shop owner at the counter of a small retail shop, with one phone and one earphone. Hands and eyes are not available for a screen. |
+| **Operational friction** | Selling, taking cash, giving change, checking stock, ordering from suppliers and checking deliveries each need a sighted helper today. Voice is the only interface the owner can use while serving a customer. |
+| **Action execution path** | Speech in the owner's language → Gemini Live function call → AIRA tool → read-back and spoken "yes" → Firestore transaction with an idempotency key. |
+| **Commercial viability** | No hardware and no install. Per-minute model cost is known for translator mode (about $0.037 per stream); an economy voice path exists for cost-sensitive shops. Cost per sale and ROI at scale: to be measured. |
+
+### PS 04 key capabilities → AIRA evidence
+
+| PS 04 criterion | What AIRA does | Evidence | Status |
+|---|---|---|---|
+| **Sub-second voice** | Native audio-to-audio on `gemini-4-live`; no separate speech-to-text or text-to-speech step on the default path | First audio **0.53 s** (English), connect **0.21 s**. Tamil first audio is **1.6 s**, which is not sub-second. Every turn's latency is shown on the dashboard Live page | Measured (English and Tamil); Hindi and other languages to be measured |
+| **Mid-sentence interruptions** | The owner can talk over AIRA. On an interruption the phone flushes the queued audio and drops late chunks of the cut answer, so the old answer never resumes | Implemented in `frontend/app/src/core/wire.ts` and the playback queue; covered by unit tests (`frontend/app/test/playback.test.ts`, `announce-confirm.test.ts`) | Built and tested; time from interruption to silence to be measured |
+| **Tanglish / Hinglish code-switching** | AIRA answers in the language the owner speaks and switches when they switch. Translator mode adds a second language for the customer (70+ languages, including ta, hi, en, te, kn, ml) | Tamil and English turns run on the real API; Hindi → Tamil translation correct in a real test | Accuracy on code-switched (Tanglish, Hinglish) speech to be measured |
+| **Real Firestore actions** | Sales, stock, supplier orders, deliveries and ledger entries are Firestore transactions with idempotency keys. The model proposes, the backend commits, and only after a spoken "yes" | Firestore database `aira`; the owner dashboard shows each change through realtime listeners; supplier orders go out on Telegram or WhatsApp | Built; not a mock |
+| **Field resilience** | Echo cancellation and noise suppression on the microphone; WebSocket reconnect with a resume handle; an offline queue that replays the owner's actions when the server is back; an on-device bump guard that needs no network; two reads must agree before a number is spoken | `frontend/app/src/voice/mic.ts`, `frontend/app/src/net/socket.ts`, `frontend/app/src/net/offline-queue.ts` | Built; performance under real shop noise and on a weak network to be measured |
+| **Measurable impact** | Latency is measured on the phone per turn and shown on the dashboard. Sales, stock changes and orders are counted in Firestore | 0.53 s / 1.6 s first audio, 0.21 s connect, 2.6 s translation start, 7.8 s invoice double read | Latency measured. Time saved per sale, errors avoided and tasks completed per day to be measured |
+| **Unit economics** | Three voice paths at different costs: Live (fastest), Translator (only while a customer needs it), Economy (transcribe → text model → TTS) | Translator mode: about **$0.037 per minute per stream**, about $0.074 per minute with both directions open | Cost per minute of the Live and Economy paths, and cost per completed sale, to be measured |
+
+### PS 04 demo checklist
+
+| The demo must show | Where in AIRA |
+|---|---|
+| A live voice interaction with natural turn-taking and at least one interruption | Any sale on the Live voice path; the owner talks over AIRA's read-back |
+| More than one language, or code-switched speech | The owner in Tamil and English; a Hindi-speaking customer through translator mode |
+| At least one real backend action | A confirmed sale: stock and ledger change in Firestore and appear on the dashboard |
+| Visible response latency | The per-turn latency badge on the dashboard Live page |
+
 ## Get AIRA
 
 - **Android:** download the app from the [AIRA downloads page](https://aira-shop.web.app/download/) (Android 7.0 or newer, about 2 MB), open `AIRA.apk` and install it. Updates load automatically, so it never needs a reinstall.
@@ -73,6 +211,9 @@ AI companions for blind people describe the world and keep the person company. A
 - "Hey Google, open AIRA" (Android) and "Hey Siri, open AIRA" (iPhone, via a Shortcut) open the app by voice. The play/pause button on wired or Bluetooth earphones talks or stops (Media Session API; built and on in production, not yet verified on a phone). Details: [shared/docs/ops/handsfree.md](shared/docs/ops/handsfree.md).
 
 ## Architecture
+
+**Translator mode**
+- A customer who speaks another language: the owner says "translate to Hindi" and two Gemini Live Translate sessions (`gemini-4-live-translate`) carry the conversation both ways, speech to speech, until he says "stop translation" or long-presses. Off unless `AIRA_TRANSLATE=1`; details, cost and limits in [shared/docs/ops/live-translate.md](shared/docs/ops/live-translate.md).
 
 ![AIRA architecture](shared/docs/diagrams/architecture.png)
 

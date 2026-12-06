@@ -16,6 +16,8 @@ export interface DispatchDeps {
   stopSpeech?(): void;
   confirm: ConfirmState;
   ctx(): SpeakCtx;
+  /** Translator mode went on or off: the screen reader is told (the chip alone is silent). Optional. */
+  onTranslate?(m: Extract<ServerMsg, { t: "translate" }>): void;
   /** Receives every server message after it is handled, e.g. the screen reducer. Optional. */
   ui?(m: ServerMsg): void;
 }
@@ -42,7 +44,13 @@ export function createDispatcher(d: DispatchDeps): (m: ServerMsg) => void {
     if (isReply(m)) d.thinking.disarm();
     switch (m.t) {
       case "audio":
+        // AIRA's voice, or in translator mode a translation (m.channel: "owner" / "customer"). Both channels
+        // play through the one output; the caption says who a translation is for.
         d.playback.enqueue(m.pcm24); // dropped by the queue while held after an interruption
+        break;
+      case "translate":
+        d.playback.resume(); // a translation must never be dropped by a barge-in hold left over from AIRA
+        d.onTranslate?.(m);
         break;
       case "transcript":
         if (m.role === "user") d.playback.resume(); // a new user turn: AIRA may speak again

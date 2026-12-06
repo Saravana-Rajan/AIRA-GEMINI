@@ -4,10 +4,11 @@
 // integers normalised 0..1000.
 import {
   BOX_SEVERITIES, BOX_SOURCES, CLIENT_EVENT_NAMES, CONFIRM_ANSWERS, CONFIRM_KINDS, CUE_NAMES, ENTITIES, ERROR_CODES,
-  FRAME_PURPOSES, LANGS, LIGHT_LEVELS, MAX_BOXES, NORM_MAX, TORCH_STATES, TRANSCRIPT_ROLES, VERBOSITIES,
+  FRAME_PURPOSES, LANGS, LIGHT_LEVELS, MAX_BOXES, NORM_MAX, TORCH_STATES, TRANSCRIPT_ROLES, TRANSLATE_CHANNELS,
+  VERBOSITIES,
   type BoxSeverity, type BoxSource, type ClientEventName, type ConfirmAnswer, type ConfirmKind, type CueName,
   type Entity, type ErrorCode, type FramePurpose, type Lang, type LightLevel, type TorchState, type TranscriptRole,
-  type Verbosity,
+  type TranslateChannel, type Verbosity,
 } from "./enums";
 
 export type Point = [number, number];
@@ -67,12 +68,14 @@ export type RtcClientMsg = Omit<RtcMsg, "from"> & { from?: string };
 // ---------- server -> client ----------
 export type ServerMsg =
   | { t: "ready"; sessionId: string; resume: string; mock: boolean }
-  | { t: "audio"; pcm24: string }
+  // channel: translator mode only, the translation's listener; absent = AIRA's own voice.
+  | { t: "audio"; pcm24: string; channel?: TranslateChannel }
   // lang: the language AIRA detected from the speaker's last finished utterance (any code: "ta", "ja", "en",
   // ...), so the app's labels can follow. Absent on partial transcripts and before anyone has spoken.
   // unclear: a finished user transcript that looks like a language the shop does not usually speak (shop doc
   // "languages"); probably misheard, so AIRA asks to repeat instead of answering it. The caption marks it.
-  | { t: "transcript"; role: TranscriptRole; text: string; final: boolean; lang?: string; unclear?: boolean }
+  // channel: translator mode only, on a role "aira" line: the caption of a translation, and who it is for.
+  | { t: "transcript"; role: TranscriptRole; text: string; final: boolean; lang?: string; unclear?: boolean; channel?: TranslateChannel }
   // requestId: a one-off (single/burst) request's id; the phone echoes it on every frame it captures for it.
   // ttlMs: how long after the phone RECEIVES the request it may still start a capture (relative, so no clock sync);
   // past it the server has stopped waiting, so the phone skips the capture.
@@ -91,6 +94,9 @@ export type ServerMsg =
   // to switch it off again. The phone obeys only when its rear-camera track reports the torch capability, and
   // answers with a `light` message carrying the real state (on / off / unsupported). Never spoken.
   | { t: "torch"; on: boolean }
+  // Translator mode (AIRA_TRANSLATE) went on or off; owner / customer are base language codes ("ta", "hi").
+  // While it is on, translated audio and captions carry `channel`. Never spoken.
+  | { t: "translate"; on: boolean; owner: string; customer: string }
   // WebRTC signalling relayed from a dashboard monitor (`from` is its monitor id) to this phone session.
   | RtcMsg;
 
@@ -104,7 +110,7 @@ export const CLIENT_MSG_TYPES = Object.freeze([
 ] as const);
 export const SERVER_MSG_TYPES = Object.freeze([
   "ready", "audio", "transcript", "request_frame", "target", "count", "state", "confirm", "cue", "error", "boxes", "rtc",
-  "torch",
+  "torch", "translate",
 ] as const);
 
 // Compile-time check that the type lists match the unions exactly.
@@ -123,6 +129,7 @@ const isInt = (x: unknown): x is number => isNum(x) && Number.isInteger(x);
 const isBool = (x: unknown): x is boolean => typeof x === "boolean";
 const inList = (list: readonly string[], x: unknown): boolean => isStr(x) && list.includes(x);
 const optional = (x: unknown, check: (v: unknown) => boolean): boolean => x === undefined || check(x);
+const isChannel = (c: unknown): boolean => inList(TRANSLATE_CHANNELS, c);
 const isNorm = (n: unknown): boolean => isInt(n) && n >= 0 && n <= NORM_MAX;
 const isPoint = (p: unknown): p is Point => Array.isArray(p) && p.length === 2 && p.every(isNorm);
 const isBox = (b: unknown): b is Box => Array.isArray(b) && b.length === 4 && b.every(isNorm);
@@ -196,10 +203,10 @@ export function isServerMsg(x: unknown): x is ServerMsg {
     case "ready":
       return isStr(x.sessionId) && isStr(x.resume) && isBool(x.mock);
     case "audio":
-      return isStr(x.pcm24);
+      return isStr(x.pcm24) && optional(x.channel, isChannel);
     case "transcript":
       return inList(TRANSCRIPT_ROLES, x.role) && isStr(x.text) && isBool(x.final) && optional(x.lang, isStr) &&
-        optional(x.unclear, isBool);
+        optional(x.unclear, isBool) && optional(x.channel, isChannel);
     case "request_frame":
       return inList(FRAME_PURPOSES, x.purpose) && optional(x.burst, isBurst) &&
         optional(x.continuous, isBool) && optional(x.stop, isBool) && optional(x.requestId, isStr) &&
@@ -224,6 +231,8 @@ export function isServerMsg(x: unknown): x is ServerMsg {
       return isRtcMsg(x);
     case "torch":
       return isBool(x.on);
+    case "translate":
+      return isBool(x.on) && isStr(x.owner) && isStr(x.customer);
   }
   return false;
 }

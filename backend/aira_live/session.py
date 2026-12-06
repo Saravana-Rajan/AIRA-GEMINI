@@ -59,6 +59,8 @@ class Session:
         # Owner questions to the camera in flight (camera_ask, counts). While > 0 the ambient and describe loops
         # make no ER 2 call: the owner's own question gets the camera and the model first.
         self.owner_asks = 0
+        # Translator mode is on (aira_live.translate): the microphone goes to the translators, not to AIRA.
+        self.translating = False
         self._send = send
         self._late_watches: set[asyncio.Task] = set()  # kept for callers/tests: late frames are logged inline now
 

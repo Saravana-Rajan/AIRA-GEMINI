@@ -358,8 +358,21 @@ SCENE_NOTE = (
 )
 
 
+# AIRA_TRANSLATE=1 (aira_live.translate): translator mode for a customer who speaks another language.
+TRANSLATE_NOTE = (
+    "TRANSLATOR: When the owner asks you to translate for a customer, or says the customer speaks another "
+    "language, in any words (\"translate to Hindi\", \"this customer speaks Telugu\", \"இவருக்கு ஹிந்தி தான் "
+    "தெரியும்\"), call translate_start ONCE with the customer's language. Say its result in one short sentence and "
+    "then say nothing more: while translator mode is on a separate translator hears the microphone and speaks "
+    "both ways, and you hear nothing. Never translate a conversation yourself sentence by sentence when "
+    "translate_start can do it. If the result says the language is not supported or the mode could not start, "
+    "tell him so. He ends it by saying \"stop translation\" or with a long press; if he asks you to end it, call "
+    "translate_stop. A [SYSTEM NOTE] saying translator mode is off: tell him in a few words."
+)
+
+
 def render_prompt(shop: dict, products: list[dict], suppliers: list[dict], lang: str, verbosity: str,
-                  er2: bool = True, walk: bool = False, scene: bool = False) -> str:
+                  er2: bool = True, walk: bool = False, scene: bool = False, translate: bool = False) -> str:
     length = "One short sentence unless the owner asks for more." if verbosity == "short" else "At most three short sentences."
     intro = (
         f"You are AIRA, the business partner in the ear of the blind owner of {shop.get('name', 'the shop')}, "
@@ -373,6 +386,7 @@ def render_prompt(shop: dict, products: list[dict], suppliers: list[dict], lang:
         "RULES:",
         *rules_for(er2, walk),
         *([SCENE_NOTE] if scene else []),
+        *([TRANSLATE_NOTE] if translate else []),
         "PRODUCTS (sku: name, pack, price):",
         *[_product_line(p, lang) for p in products],
         "SUPPLIERS:",
@@ -445,7 +459,7 @@ def last_vocabulary(shop_id: str) -> list[str]:
 
 
 async def build_system_prompt(shop_id: str, lang: str, verbosity: str, er2: bool = True,
-                              walk: bool = False, scene: bool = False) -> str:
+                              walk: bool = False, scene: bool = False, translate: bool = False) -> str:
     shop_ref = db().collection("shops").document(shop_id)
     snap = await shop_ref.get()
     shop = (snap.to_dict() or {}) if snap.exists else {"name": shop_id}
@@ -455,4 +469,5 @@ async def build_system_prompt(shop_id: str, lang: str, verbosity: str, er2: bool
                  if (d.to_dict() or {}).get("active") is not False]
     _LAST_FACTS[shop_id] = catalog_facts(products)
     _LAST_VOCAB[shop_id] = catalog_vocabulary(shop, products, suppliers)
-    return render_prompt(shop, products, suppliers, lang, verbosity, er2=er2, walk=walk, scene=scene)
+    return render_prompt(shop, products, suppliers, lang, verbosity, er2=er2, walk=walk, scene=scene,
+                         translate=translate)

@@ -10,7 +10,7 @@ import os
 from typing import Literal
 
 Role = Literal["live", "point", "count", "read", "verify", "embed", "describe", "transcribe", "tts",
-               "economy_text"]
+               "economy_text", "translate"]
 
 DEFAULTS: dict[str, str] = {
     # Gemini 4 Live (stable). Moving from gemini-3.8-live changes only this string on the wire: same price, 1 fps
@@ -39,6 +39,9 @@ DEFAULTS: dict[str, str] = {
     "tts": "gemini-3.8-flash-lite-tts",
     # The text model that runs the AIRA agent and its tools in economy mode (the same Flash as "verify").
     "economy_text": "gemini-3.8-flash",
+    # Translator mode (aira_live.translate): speech-to-speech translation over the Live API, one target language
+    # per session, audio in and audio out only (no text, no video, no tools).
+    "translate": "gemini-4-live-translate",
 }
 FALLBACKS: dict[str, str] = {"point": "gemini-3.8-flash", "count": "gemini-3.8-flash"}
 # The model a role ran on before its current default: still a valid override (env or ``config/runtime``), so ops

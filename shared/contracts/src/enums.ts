@@ -37,6 +37,10 @@ export type ClientEventName = (typeof CLIENT_EVENT_NAMES)[number];
 
 export const TRANSCRIPT_ROLES = Object.freeze(["user", "aira"] as const);
 export type TranscriptRole = (typeof TRANSCRIPT_ROLES)[number];
+// Translator mode: who a translated line is FOR. "owner": the customer's words in the owner's language;
+// "customer": the owner's words in the customer's language.
+export const TRANSLATE_CHANNELS = Object.freeze(["owner", "customer"] as const);
+export type TranslateChannel = (typeof TRANSLATE_CHANNELS)[number];
 
 export const ERROR_CODES = Object.freeze([
   "network", "model_timeout", "camera", "permission", "unsupported", "internal",

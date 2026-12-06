@@ -22,6 +22,7 @@ import { startMic, type StartMicOpts } from "../voice/mic";
 import { watchHeadset, type DeviceSource } from "../voice/route";
 import { shareToneContext } from "../guidance/tones";
 import { announceToRegion } from "../ui/ScreenReaderRegion";
+import { translatorAnnouncement } from "../ui/translator";
 import { initialScreen, reduceScreen, type LocalEvent, type ScreenState } from "../ui/screenState";
 import type { CountProgress } from "../ui/view";
 import { handsfreeFlags, type HandsfreeFlags } from "../handsfree/flags";
@@ -530,6 +531,8 @@ export function wireApp(opts: WireOpts): WiredApp {
     speak: (t, kind) => { if (kind === "error") speakLocal(t, true); else api.speak(t); },
     stopSpeech: () => { dropWaiting(); env.speech?.cancel(); },
     ctx: () => ({ mock, msSinceLiveAudio: playback.msSinceAudio(), screenReaderMode: api.settings.screenReaderMode }),
+    // Always the aria-live region, never TTS: AIRA says it herself, and TTS would be translated to the customer.
+    onTranslate: (m) => env.announce(translatorAnnouncement(m, uiLang)),
     ui: (m) => setView(viewFor(m)),
   });
 

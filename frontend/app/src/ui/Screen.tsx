@@ -54,7 +54,7 @@ export function Screen({ state, level = 0, lang = "en", progress = null, confirm
           <VoiceOrb level={level} />
         </span>
 
-        <CaptionArea userText={userText} airaText={airaText} lang={lang} />
+        <CaptionArea userText={userText} airaText={airaText} lang={lang} captionFor={state.captionFor} />
 
         <TaskCard key={task?.title} task={task} lang={lang} progress={progress} confirmPending={confirmPending} />
 

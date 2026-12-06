@@ -261,8 +261,11 @@ async def _start_live(session: Session, resume_handle: str | None = None) -> Liv
         light = settings.lowlight  # AIRA_LOWLIGHT=1: the light-switch tool (tools.light)
         prompt = await build_system_prompt(session.shop_id, session.lang, session.verbosity,
                                            **({} if er2 else {"er2": False}), **({"walk": True} if walk else {}),
-                                           **({"scene": True} if scene else {}))
-        tools = live_tools(active_tools(er2, walk, scene, light, settings.torch, economy=settings.economy),
+                                           **({"scene": True} if scene else {}),
+                                           **({"translate": True} if settings.translate else {}))
+        # AIRA_TRANSLATE=1: translator mode (aira_live.translate); off, its two tools are not registered
+        tools = live_tools(active_tools(er2, walk, scene, light, settings.torch, economy=settings.economy,
+                                        **({"translate": True} if settings.translate else {})),
                            session, NON_BLOCKING_TOOLS, SILENT_TOOLS)
         bridge = LiveBridge(session, lambda: app.state.backend_factory(session), prompt, tools,
                             resume_handle=resume_handle, live_nudge=_live_nudge_on())
@@ -299,6 +302,7 @@ async def _end_session(session: Session, bridge: LiveBridge | None,
     await _lane_hook("aira_live.scene_watch", "forget", session.session_id)
     if voice is not None:
         await voice.close()
+    await _lane_hook("aira_live.translate", "end_session", session)  # translator mode: both sessions closed
     if bridge is not None:
         await bridge.close()
     monitor.session_ended(session)
@@ -426,6 +430,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     await _guidance_hook("stop_guidance", session)
                     await _lane_hook("aira_live.tools.walk", "stop_session", session)
                     await _lane_hook("aira_live.tools.light", "stop_session", session)
+                    # translator mode ends too: the microphone goes back to AIRA, who says so
+                    await _lane_hook("aira_live.translate", "stop_session", session)
                 await send(CueMsg(cue="done"))
             elif isinstance(msg, LogMsg):  # a phone diagnostic: logged, never answered, capped per socket
                 if log_limit.allow():
