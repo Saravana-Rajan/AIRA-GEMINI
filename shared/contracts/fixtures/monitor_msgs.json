@@ -3,7 +3,7 @@
   {"t":"mon","kind":"session","session":"cam1","ts":1760000000500,"state":"start","lang":"en","uid":"camera:front"},
   {"t":"mon","kind":"session","session":"s1","ts":1760000090000,"state":"end","lang":"ta"},
   {"t":"mon","kind":"transcript","session":"s1","ts":1760000001000,"role":"owner","text":"ஐரா, பால் எங்கே?","lang":"ta","final":true},
-  {"t":"mon","kind":"transcript","session":"s1","ts":1760000001500,"role":"aira","text":"Looking for","lang":"ta","final":false},
+  {"t":"mon","kind":"transcript","session":"s1","ts":1760000001500,"role":"aira","text":"Looking for","lang":"ta","final":false,"latencyMs":420,"toolMs":1200},
   {"t":"mon","kind":"transcript","session":"s1","ts":1760000002000,"role":"customer","text":"ரெண்டு தயிர் கொடுங்க","lang":"ta","final":true},
   {"t":"mon","kind":"frame","session":"s1","ts":1760000003000,"jpeg_b64":"/9j/4AAQSkZJRg==","w":480,"h":360,"purpose":"guide"},
   {"t":"mon","kind":"vision","session":"s1","ts":1760000003200,"source":"er2","objects":[{"label":"Aavin milk 500 ml","box":[390,505,435,555],"point":[412,530],"score":0.92,"distance":"arm"},{"label":"fridge door","box":null,"point":[600,200]}],"context":"camera_ask","frameId":"f1"},

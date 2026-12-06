@@ -321,7 +321,9 @@ export type MonitorMsg = MonBase & (
   // uid "camera:<name>" marks a room camera's session. startedAt: epoch ms when the phone session began; sent
   // on start, so a monitor that joins late still knows how long it has been running.
   | { kind: "session"; state: MonitorSessionState; lang: string; uid?: string; startedAt?: number }
-  | { kind: "transcript"; role: MonitorRole; text: string; lang: string; final: boolean }
+  // latencyMs / toolMs: on AIRA's lines only, once the answer's first audio left the server: ms from the end of
+  // the person's speech to that first audio chunk, and the tool time of the turn so far (when a tool ran).
+  | { kind: "transcript"; role: MonitorRole; text: string; lang: string; final: boolean; latencyMs?: number; toolMs?: number }
   | { kind: "frame"; jpeg_b64: string; w: number; h: number; purpose: FramePurpose }
   | { kind: "vision"; source: VisionSource; objects: VisionObject[]; target?: string; found?: boolean; severity?: BoxSeverity; context?: string; frameId?: string }
   | { kind: "hand"; point: Point; near: boolean }
@@ -385,7 +387,8 @@ export function isMonitorMsg(x: unknown): x is MonitorMsg {
       return inList(MONITOR_SESSION_STATES, x.state) && isStr(x.lang) && optional(x.uid, isStr) &&
         optional(x.startedAt, isNum);
     case "transcript":
-      return inList(MONITOR_ROLES, x.role) && isStr(x.text) && isStr(x.lang) && isBool(x.final);
+      return inList(MONITOR_ROLES, x.role) && isStr(x.text) && isStr(x.lang) && isBool(x.final) &&
+        optional(x.latencyMs, isInt) && optional(x.toolMs, isInt);
     case "frame":
       return isStr(x.jpeg_b64) && isInt(x.w) && isInt(x.h) && inList(FRAME_PURPOSES, x.purpose);
     case "vision":

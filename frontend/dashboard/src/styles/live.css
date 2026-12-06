@@ -613,6 +613,82 @@
   opacity: 0.75;
 }
 
+/* ---------- response latency: the badge in the conversation's head and the figure on each AIRA reply ---------- */
+.chat__tools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+.lat {
+  --lat-tone: var(--neu-text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-inset-sm);
+  color: var(--neu-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lat--ok,
+.msg__lat--ok {
+  --lat-tone: var(--neu-ok);
+}
+.lat--warn,
+.msg__lat--warn {
+  --lat-tone: var(--neu-warn);
+}
+.lat--slow,
+.msg__lat--slow {
+  --lat-tone: var(--neu-danger);
+}
+.lat__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lat-tone);
+}
+.lat--none .lat__dot {
+  background: var(--neu-shadow-dark);
+}
+.lat__value {
+  color: var(--lat-tone);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.lat__tool {
+  padding-left: 8px;
+  box-shadow: -1px 0 0 var(--neu-divider);
+  font-variant-numeric: tabular-nums;
+}
+.lv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.msg__lat {
+  --lat-tone: var(--neu-text-muted);
+  margin-left: 8px;
+  color: var(--lat-tone);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.msg__lat-tool {
+  color: var(--neu-text-muted);
+  font-weight: 600;
+}
+
 /* ---------- Listen: the toggle (raised at rest, black while on) and the two level bars beside it ---------- */
 .listen {
   display: inline-flex;

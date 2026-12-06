@@ -67,7 +67,7 @@ AI companions for blind people describe the world and keep the person company. A
 - Every stock, money and state change is a Firestore transaction with an idempotency key: a retried tool call never deducts stock twice.
 
 **Owner dashboard** (Firebase Hosting, read-only Firestore listeners)
-- Overview · Today · Stock · Prices · Orders & deliveries · **Live**: the people using AIRA right now, the followed person's camera (WebRTC with a JPEG fallback), the conversation as it happens, and a **Listen** button that plays the person's microphone and AIRA's voice.
+- Overview · Today · Stock · Prices · Orders & deliveries · **Live**: the people using AIRA right now, the followed person's camera (WebRTC with a JPEG fallback), the conversation as it happens, and a **Listen** button that plays the person's microphone and AIRA's voice. A **response-latency badge** ("Response 0.42 s", plus "tool 1.2 s" when a tool ran) shows how fast AIRA started answering the last turn, and every AIRA reply carries its own figure: green under 1 s, amber to 2 s, red above.
 
 **Hands-free**
 - "Hey Google, open AIRA" (Android) and "Hey Siri, open AIRA" (iPhone, via a Shortcut) open the app by voice. The play/pause button on wired or Bluetooth earphones talks or stops (Media Session API; built and on in production, not yet verified on a phone). Details: [shared/docs/ops/handsfree.md](shared/docs/ops/handsfree.md).

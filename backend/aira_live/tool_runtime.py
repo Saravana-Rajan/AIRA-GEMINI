@@ -150,6 +150,8 @@ def _log_call(name: str, call_id: str, session: Session, sig: inspect.Signature,
         diag("tool", **fields)
     diag("latency", stage="tool", session=session.session_id, name=name, call_id=call_id, ms=fields["ms"],
          ok=fields["ok"])
+    # The turn's tool time (the dashboard's latency badge): live_bridge takes the sum when the turn ends.
+    session.turn_tool_ms = getattr(session, "turn_tool_ms", 0) + fields["ms"]
     # The dashboard's Live page: the same summary (never the result body), under the tool's name.
     detail = {"tool": name, **{k: v for k, v in fields.items() if k not in ("name", "session", "shop", "call_id")}}
     monitor.event(session, "tool_call", **detail)
