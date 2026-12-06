@@ -643,7 +643,10 @@ def _in_progress(status: object) -> bool:
 
 
 def translate(e) -> list[LiveEvent]:
-    """ADK live ``Event`` -> LiveEvents (field names checked against google-adk 2.11 ``Event``)."""
+    """ADK live ``Event`` -> LiveEvents (field names checked against google-adk 2.11 ``Event``).
+
+    One event may carry several things at once (Gemini 4 Live: audio parts and a transcript in the same event),
+    so every field is read and every part is walked; nothing here stops at the first hit."""
     out: list[LiveEvent] = []
     if getattr(e, "interrupted", False):
         out.append(LiveEvent("interrupted"))
@@ -730,21 +733,63 @@ def live_extras(types, model: str | None = None) -> dict:
     """Extra Live RunConfig fields: proactive audio, so the model may stay silent when speech is not meant for
     it (Sam chatting with a customer) and answers only when needed.
 
-    Gemini 3.8 Live has proactive audio and affective dialogue on by default, and its developer guide says not
-    to pass the legacy ``proactivity`` / ``enable_affective_dialog`` fields, so nothing is added for a 3.8 Live
-    model. An older Live model (an AIRA_MODEL_LIVE override) still gets proactivity asked for explicitly, unless
-    AIRA_PROACTIVE_AUDIO=0."""
+    Gemini 4 Live has proactive audio always on (``proactive_audio=false`` is an error) and no
+    ``enable_affective_dialog``; Gemini 3.8 Live has both on by default and its developer guide says not to pass
+    the legacy fields. So nothing is added for them (or for a Live model AIRA does not know), and AIRA never sends
+    ``enable_affective_dialog`` or ``proactive_audio=False`` to any model. Only a legacy 2.5 Live model (an
+    AIRA_MODEL_LIVE override) still gets proactivity asked for explicitly, unless AIRA_PROACTIVE_AUDIO=0."""
     import os
 
-    if model is None:
-        from aira_live.models import model_for
+    from aira_live.models import live_wants_proactivity_field, model_for
 
+    if model is None:
         model = model_for("live")
-    if model.startswith("gemini-3.8-live"):
+    if not live_wants_proactivity_field(model):
         return {}
     if os.environ.get("AIRA_PROACTIVE_AUDIO", "1") == "0" or not hasattr(types, "ProactivityConfig"):
         return {}
     return {"proactivity": types.ProactivityConfig(proactive_audio=True)}
+
+
+# Thinking on Gemini 4 Live: AIRA sets NO ``thinking_config`` in any Live session (conversation, navigation,
+# device check), on purpose. Unset means the model's default, ``thinking_level`` MINIMAL: the fastest answers,
+# and the only mode AIRA's tools work in. From LOW up ("thinking mode") every function declaration must be
+# NON_BLOCKING and response scheduling is not supported, but most of AIRA's tools are BLOCKING and the background
+# ones are scheduled (WHEN_IDLE / INTERRUPT / SILENT). If a level is ever set: ``thinking_level`` in UPPERCASE
+# ("MINIMAL" | "LOW" | "MEDIUM" | "HIGH"); ``thinking_budget`` and XHIGH are rejected by the model.
+
+
+def teach_adk_gemini_4_live() -> bool:
+    """Make google-adk treat ``gemini-4-live*`` as it treats Gemini 3.x Live. True when the check is in place.
+
+    ADK picks its Live code path with ``model_name_utils._is_gemini_3_x_live``, which wants an id starting
+    ``gemini-3.`` (checked on google-adk 2.11, still so in 2.16). For ``gemini-4-live`` it would take the legacy
+    path: text sent as client content instead of realtime input, the legacy audio / video send path, input
+    transcripts read as incremental, RunConfig ``proactivity`` / ``enable_affective_dialog`` passed through, and
+    tool calls held back until turn_complete (which can leave a turn waiting on its own tool). Gemini 4 Live
+    speaks the 3.x protocol, so the check is widened for exactly that family and nothing else. ADK reads the
+    function through its module on every call, so replacing the module attribute is enough. Idempotent; never
+    raises (an ADK without the function is logged and left alone)."""
+    try:
+        from google.adk.utils import model_name_utils
+    except Exception:  # noqa: BLE001 - no ADK (mock mode, test stubs): nothing to teach
+        return False
+    check = getattr(model_name_utils, "_is_gemini_3_x_live", None)
+    if check is None:
+        log.warning("google-adk has no _is_gemini_3_x_live: gemini-4-live may run on ADK's legacy Live path")
+        return False
+    if getattr(check, "aira_gemini_4", False):
+        return True
+    from aira_live.models import live_uses_gemini_3_protocol
+
+    def is_gemini_3_x_live(model_string=None):
+        if check(model_string):
+            return True
+        return bool(model_string) and live_uses_gemini_3_protocol(model_name_utils.extract_model_name(model_string))
+
+    is_gemini_3_x_live.aira_gemini_4 = True
+    model_name_utils._is_gemini_3_x_live = is_gemini_3_x_live
+    return True
 
 
 # A walk nav check waits this long after the last words heard or AIRA's answer ending. Measured on the real
@@ -758,7 +803,7 @@ VAD_PREFIX_PADDING_MS = 200
 def vad_extras(types) -> dict:
     """Live RunConfig ``realtime_input_config``: automatic voice activity detection that ends the owner's turn
     quickly (high end-of-speech sensitivity, VAD_SILENCE_MS of silence), so AIRA starts answering sooner.
-    Proactive audio (``live_extras``) is separate and keeps working."""
+    Proactive audio is separate and keeps working (built into the model; ``live_extras`` for a legacy one)."""
     if not hasattr(types, "RealtimeInputConfig"):
         return {}
     return {"realtime_input_config": types.RealtimeInputConfig(
@@ -793,8 +838,10 @@ class AdkLiveBackend:
 
         from aira_live.models import model_for
 
+        teach_adk_gemini_4_live()  # before ADK opens the connection: it picks its Live code path by model id
+        model = model_for("live")
         # A provider (not a str) so ADK never treats {braces} in shop data as session-state templates.
-        agent = Agent(name="aira", model=model_for("live"), instruction=lambda _ctx: system_prompt,
+        agent = Agent(name="aira", model=model, instruction=lambda _ctx: system_prompt,
                       tools=list(tools))
         runner = InMemoryRunner(agent=agent, app_name=self.APP_NAME)
         adk_session = await runner.session_service.create_session(app_name=self.APP_NAME, user_id=self._s.uid)
@@ -807,7 +854,7 @@ class AdkLiveBackend:
             session_resumption=types.SessionResumptionConfig(handle=resume_handle),
             context_window_compression=types.ContextWindowCompressionConfig(
                 trigger_tokens=100_000, sliding_window=types.SlidingWindow(target_tokens=60_000)),
-            **live_extras(types),
+            **live_extras(types, model),
             **vad_extras(types),
         )
         self._gen = runner.run_live(user_id=self._s.uid, session_id=adk_session.id,

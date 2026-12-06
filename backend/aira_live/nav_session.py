@@ -53,6 +53,9 @@ def system_prompt(shop_name: str = "the shop", zones_text: str | None = None) ->
 
 
 def _config(types: Any, nav_tool: Any, system: str | None = None) -> Any:
+    """The Live connect config, the same for every Live model: no ``proactivity`` / ``enable_affective_dialog``
+    (Gemini 4 Live rejects ``proactive_audio=false`` and has no affective flag) and no ``thinking_config`` (the
+    default, MINIMAL, is the only level where the SILENT scheduling of ``nav_report`` is supported)."""
     return types.LiveConnectConfig(
         response_modalities=["AUDIO"],   # Live answers in audio; this session's audio is never played
         system_instruction=types.Content(parts=[types.Part(text=system or system_prompt())]),
@@ -150,7 +153,9 @@ class NavSession:
 
         try:
             while self.alive:
-                async for msg in self._live.receive():   # one turn per pass: loop for the next
+                # One interaction per pass (the SDK ends it on turn_complete, or on interaction_status IDLE when
+                # the model reports one): loop for the next. A message may hold several calls: all are answered.
+                async for msg in self._live.receive():
                     call = getattr(msg, "tool_call", None)
                     for fc in (call.function_calls if call and call.function_calls else []):
                         if fc.name == "nav_report":

@@ -1,6 +1,6 @@
 flowchart LR
   P["Chest-mounted phone<br/>AIRA app (installable PWA)<br/>voice · camera on request · fingertip tracking<br/>bump guard · offline sale queue"]
-  G[["Gemini API<br/>gemini-3.8-live · gemini-robotics-er-2-preview<br/>gemini-3.8-flash · gemini-3.6-flash"]]
+  G[["Gemini API<br/>gemini-4-live · gemini-robotics-er-2-preview<br/>gemini-3.8-flash · gemini-3.6-flash"]]
   subgraph CR["Cloud Run · aira-live · asia-south1 (FastAPI + Google ADK)"]
     O["Voice orchestrator<br/>Gemini Live session + tool calls<br/>confirm before consequence"]
     V["vision/<br/>Robotics-ER 2: count · point · identify<br/>Flash read A + read B (two generations)"]

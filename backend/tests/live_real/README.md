@@ -13,7 +13,7 @@ printed in the terminal summary at the end of the run.
 
 | File | Models (`aira_live/models.py`) | What it checks |
 |---|---|---|
-| `test_live_language.py` | `live` (gemini-3.8-live) via `LiveBridge` + `AdkLiveBackend` | A Tamil text turn is answered in Tamil script, an English turn in English (language follows the speaker). Records connect, first-audio and turn latency. |
+| `test_live_language.py` | `live` (gemini-4-live) via `LiveBridge` + `AdkLiveBackend` | A Tamil text turn is answered in Tamil script, an English turn in English (language follows the speaker). Records connect, first-audio and turn latency. |
 | `test_er2_point_count.py` | `count` / `point` (gemini-robotics-er-2-preview) via `vision.count` / `vision.point` | On a synthetic image of N drawn circles: `count_in_frame` returns N (±1), raw points land on the drawn centres, `point_to` finds the one red square. The raw-points test fails if the Flash fallback answered instead of ER 2. |
 | `test_invoice_two_read.py` | `read` + `verify` via `vision.invoice.read_invoice` | On a PIL-rendered bill with correct arithmetic: both reads agree on the total, no arithmetic issue, three lines read. |
 

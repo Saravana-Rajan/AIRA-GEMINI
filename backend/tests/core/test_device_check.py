@@ -333,3 +333,62 @@ async def test_the_camera_check_gives_a_slow_first_answer_enough_time(monkeypatc
     monkeypatch.setattr(device_check, "image_part", lambda b64: ("image", b64))
     assert (await post({"image": JPEG})).status_code == 200
     assert seen[0] >= 12.0
+
+
+# ---------------------------------------------------------------- read_aloud on a (fake) Live session
+
+def _live_msg(parts=(), said=None, turn_complete=False, status=None):
+    from types import SimpleNamespace as NS
+
+    return NS(server_content=NS(
+        model_turn=NS(parts=[NS(inline_data=NS(data=p)) for p in parts]) if parts else None,
+        output_transcription=NS(text=said) if said else None,
+        turn_complete=turn_complete, interaction_status=status))
+
+
+@pytest.fixture
+def fake_live(monkeypatch):
+    """gemini.client().aio.live.connect(...) yields the messages put in ``box["msgs"]``; records the call."""
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace as NS
+
+    box: dict = {"msgs": [], "sent": []}
+
+    class Live:
+        async def send_client_content(self, **kw):
+            box["sent"].append(kw)
+
+        async def receive(self):
+            for m in box["msgs"]:
+                yield m
+
+    @asynccontextmanager
+    async def connect(*, model, config):
+        box["model"], box["config"] = model, config
+        yield Live()
+
+    monkeypatch.setattr(device_check.gemini, "client", lambda: NS(aio=NS(live=NS(connect=connect))))
+    monkeypatch.delenv("AIRA_MODEL_LIVE", raising=False)
+    return box
+
+
+async def test_read_aloud_takes_every_part_and_the_transcript_of_one_message(fake_live):
+    """Gemini 4 Live: several audio parts and the transcript can arrive in one server message."""
+    fake_live["msgs"] = [_live_msg(parts=[b"a", b"b"], said="Hello ", turn_complete=False),
+                         _live_msg(parts=[b"c"], said="AIRA", turn_complete=True)]
+    assert await device_check.read_aloud("Hello AIRA", "en") == (b"abc", "Hello AIRA")
+    cfg = fake_live["config"]
+    assert fake_live["model"] == "gemini-4-live"
+    assert cfg.enable_affective_dialog is None and cfg.proactivity is None and cfg.thinking_config is None
+
+
+async def test_read_aloud_does_not_stop_at_a_turn_of_an_unfinished_interaction(fake_live):
+    """turn_complete with interaction_status IN_PROGRESS is not the end; IDLE (or no status) is."""
+    from google.genai import types
+
+    fake_live["msgs"] = [
+        _live_msg(parts=[b"a"], said="one ", turn_complete=True, status=types.InteractionStatus.IN_PROGRESS),
+        _live_msg(parts=[b"b"], said="two", turn_complete=True, status=types.InteractionStatus.IDLE),
+        _live_msg(parts=[b"never"], said=" never", turn_complete=True),
+    ]
+    assert await device_check.read_aloud("one two", "en") == (b"ab", "one two")

@@ -60,10 +60,12 @@ There is no Remote Config. Runtime switches live in one Firestore document, `con
 |---|---|---|
 | `pointing_model` | string | Model for `point` (`point_to`). It must be listed in `aira_live/models.py` (`DEFAULTS` or `FALLBACKS`); otherwise it is ignored |
 | `count_model` | string | Model for `count` (`count_in_frame`). Same rule |
-| `live_model` | string | Gemini Live voice model. Same rule |
+| `live_model` | string | Gemini Live voice model: `gemini-4-live` (default) or `gemini-3.8-live` (the previous one, `models.ROLLBACKS`); anything else is ignored |
 | `whatsapp_enabled` | bool | `false` → supplier orders use the click-to-chat fallback. The messaging channel reads it with `remote_config.flag("whatsapp_enabled", True)` |
 
 **Model priority:** env `AIRA_MODEL_<ROLE>` > `config/runtime` > `models.DEFAULTS`. An env override on the Cloud Run service always wins, so remove it before relying on the Firestore switch.
+
+**Rolling the voice back:** the Live model is `gemini-4-live`. To go back to `gemini-3.8-live`, set env `AIRA_MODEL_LIVE=gemini-3.8-live` on the service, or run `uv run python -m aira_live.remote_config set live_model gemini-3.8-live` (`set live_model default` clears it). New sessions pick it up; the session config adapts to the model by itself (`aira_live/models.py`).
 
 **Access:** only the server writes this doc, using the Admin SDK. The Firestore rules (`shared/infra/firestore.rules`) deny every client read and write outside `shops/sunrise_dairy`.
 

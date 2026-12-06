@@ -10,7 +10,7 @@ Usage (from the repo root):
 Prices: Gemini API paid tier, https://ai.google.dev/gemini-api/docs/pricing, checked 2026-10-11:
   - gemini-robotics-er-2-preview  $1.00 in / $5.00 out per 1M tokens (promotional, through 2026-12-31)
   - gemini-3.8-flash and gemini-3.6-flash  $0.75 in / $3.75 out per 1M tokens (through 2026-12-31)
-  - gemini-3.8-live audio  $0.005 per minute in / $0.018 per minute out
+  - gemini-4-live audio  $0.005 per minute in / $0.018 per minute out
 Thinking tokens are billed at the output rate, so every vision call adds a thinking allowance that follows
 the thinking level the code asks for (vision/count.py "high", cash.py and invoice.py "medium", identify.py
 and point.py "low"). THINKING_TOKENS are planning allowances, not measurements: replace them with the
@@ -30,8 +30,8 @@ USD_PER_1M = {
     "flash_a_in": 0.75, "flash_a_out": 3.75,  # gemini-3.8-flash (read A), through 2026-12-31
     "flash_b_in": 0.75, "flash_b_out": 3.75,  # gemini-3.6-flash (read B), through 2026-12-31
 }
-LIVE_AUDIO_IN_PER_MIN = 0.005   # USD, gemini-3.8-live audio input
-LIVE_AUDIO_OUT_PER_MIN = 0.018  # USD, gemini-3.8-live audio output
+LIVE_AUDIO_IN_PER_MIN = 0.005   # USD, gemini-4-live audio input (same price as gemini-3.8-live)
+LIVE_AUDIO_OUT_PER_MIN = 0.018  # USD, gemini-4-live audio output
 IMAGE_TOKENS = 1300             # one <=640 px JPEG + prompt
 OUT_TOKENS = 200                # the JSON answer
 # Thinking allowance per call, billed as output tokens. Keys follow the thinking level each role asks for.

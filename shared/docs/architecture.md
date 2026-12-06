@@ -32,7 +32,7 @@ flowchart LR
 
   APP <-->|"WSS: audio, frames, events, confirm"| WS
   WS <--> BRIDGE
-  BRIDGE <-->|"bidi audio + function calls"| LIVE["Gemini Live<br/>gemini-3.8-live"]
+  BRIDGE <-->|"bidi audio + function calls"| LIVE["Gemini Live<br/>gemini-4-live"]
   BRIDGE --> TOOLS
   TOOLS --> CONFIRM
   TOOLS --> VISION
@@ -76,7 +76,7 @@ flowchart LR
 
 | Role | Model | Job |
 |---|---|---|
-| `live` | `gemini-3.8-live` | Listens, speaks, can be interrupted, calls tools. Answers in the language of the last utterance and switches with the speaker; no default language |
+| `live` | `gemini-4-live` | Listens, speaks, can be interrupted, calls tools. Answers in the language of the last utterance and switches with the speaker; no default language |
 | `point`, `count` | `gemini-robotics-er-2-preview` | Finds a product in the frame, counts packs, checks the pack in his hand |
 | fallback for `point`, `count` | `gemini-3.8-flash` | Used when ER 2 is slow or failing |
 | `read` | `gemini-3.8-flash` | Invoice and cash: read A |

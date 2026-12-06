@@ -131,6 +131,24 @@ def test_model_override_must_be_one_of_the_roles_own_models():
     assert rc.override_for_role("count") == models.FALLBACKS["count"]
 
 
+def test_live_model_can_be_rolled_back_to_the_previous_live_model_only():
+    """``live_model`` takes the default and the model before it (models.ROLLBACKS), nothing else."""
+    assert rc._role_models("live_model") == {"gemini-4-live", "gemini-3.8-live"}
+    rc._cache.update({"live_model": models.ROLLBACKS["live"]})
+    assert rc.override_for_role("live") == "gemini-3.8-live"
+    assert models.model_for("live") == "gemini-3.8-live"
+    rc._cache.update({"live_model": "gemini-live-2.5-flash-native-audio"})   # a Live model, but not a listed one
+    assert rc.override_for_role("live") is None
+    assert models.model_for("live") == models.DEFAULTS["live"]
+    assert rc._role_models("pointing_model") == {models.DEFAULTS["point"], models.FALLBACKS["point"]}
+
+
+async def test_set_value_accepts_the_live_rollback_model(store):
+    await rc.set_value("live_model", models.ROLLBACKS["live"])
+    assert store[DOC]["live_model"] == "gemini-3.8-live"
+    assert models.model_for("live") == "gemini-3.8-live"
+
+
 def test_unknown_model_warns_once(caplog):
     rc._cache.update({"pointing_model": "gemini-typo-9000"})
     with caplog.at_level("WARNING", logger=rc.__name__):
