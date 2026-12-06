@@ -78,7 +78,7 @@ AI companions for blind people describe the world and keep the person company. A
 
 The process flow (order, delivery, sale) is in [shared/docs/diagrams/process-flow.png](shared/docs/diagrams/process-flow.png); the full write-up is [shared/docs/architecture.md](shared/docs/architecture.md).
 
-- **Gemini Live API** (`gemini-3.8-live`): the voice. Bidirectional audio, the phone's 1 fps camera as realtime video, function calling for every shop action, and silent tool calls (`nav_report`, `scene_report`) that feed walking guidance and scene memory without being spoken.
+- **Gemini Live API** (`gemini-4-live`): the voice. Bidirectional audio, the phone's 1 fps camera as realtime video, function calling for every shop action, and silent tool calls (`nav_report`, `scene_report`) that feed walking guidance and scene memory without being spoken.
 - **Gemini Flash**: `gemini-3.8-flash` for the first read of invoices and cash, Google Search grounding (`web_search`) and the map photo descriptions; `gemini-3.6-flash` for the independent second read, a different model generation so the two reads do not fail the same way. `gemini-embedding-2` for Firestore vector search over products and the last-seen memory. The `point` and `count` roles default to `gemini-robotics-er-2-preview` with a Flash fallback. Model IDs live only in `backend/aira_live/models.py`.
 - **Cloud Run** (`aira-live`, `asia-south1`): FastAPI with WebSockets (`/ws` for phones, `/monitor` for the dashboard). Holds the Live session, runs the tools, the business engine, messaging, webhooks and jobs; the only writer to Firestore.
 - **Firestore** (database `aira`): products, suppliers, orders, deliveries, inventory, ledger, sales, payments, audit logs, events, vector indexes.
