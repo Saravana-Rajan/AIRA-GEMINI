@@ -48,6 +48,7 @@ STOP_LIFT_WORDS = 2  # a final transcript of at least this many words is the own
 LANG_LOCK_GAP_S = 5.0
 CAPTION_HOLD_WORDS = 4    # aira partial captions are held until this many words can be judged
 _monotonic = time.monotonic  # tests swap in a clock
+MAX_RESPONSE_LATENCY_MS = 30_000  # a longer gap between the owner's words and AIRA's audio is not a reply to them
 
 EventKind = Literal["audio", "input_transcript", "output_transcript", "interrupted", "turn_complete",
                     "resumption_handle", "go_away"]
@@ -163,6 +164,9 @@ class LiveBridge:
         # was marked final; the first model audio after that logs ``aira="latency" stage="first_audio"``.
         self._heard_at: float | None = None
         self._final_at: float | None = None
+        # Response latency of the turn in progress (ms, end of the owner's speech -> first audio); None until the
+        # answer's first audio, and for a turn nobody asked for (a notice). Shown on the dashboard's Live page.
+        self._turn_latency_ms: int | None = None
 
     # ---------- state the live-video nudge reads ----------
     @property
@@ -487,6 +491,7 @@ class LiveBridge:
             self.last_speech_at = _monotonic()
             self._caption = "hold"
             monitor.count_turn(s.session_id)
+            self._log_turn_timing()
             await self._end_turn()
         elif ev.kind == "resumption_handle":
             if ev.handle:
@@ -498,9 +503,29 @@ class LiveBridge:
         transcript, when Live sent one) to AIRA's first audio chunk leaving the server."""
         now = _monotonic()
         final_ms = round((now - self._final_at) * 1000) if self._final_at is not None else None
+        ms = round((now - self._heard_at) * 1000)
+        tool_ms = self._tool_ms()
         diag("latency", stage="first_audio", session=self.session.session_id,
-             ms=round((now - self._heard_at) * 1000), ms_after_final=final_ms)
+             ms=ms, ms_after_final=final_ms, latency_ms=ms, tool_ms=tool_ms)
         self._heard_at = self._final_at = None
+        # A gap this long is not a reply to those words (they got no spoken answer; this audio is a later notice).
+        self._turn_latency_ms = ms if 0 <= ms <= MAX_RESPONSE_LATENCY_MS else None
+        monitor.turn_timing(self.session, self._turn_latency_ms, tool_ms)
+
+    def _tool_ms(self) -> int | None:
+        """Tool time of the turn so far (ms, summed by ``tool_runtime``); None when no tool ran."""
+        return int(getattr(self.session, "turn_tool_ms", 0) or 0) or None
+
+    def _log_turn_timing(self) -> None:
+        """Turn end: one ``latency`` line (stage ``turn``) with the turn's response latency and total tool time,
+        the same pair for the monitor, then both are cleared for the next turn."""
+        latency_ms, tool_ms = self._turn_latency_ms, self._tool_ms()
+        self._turn_latency_ms = None
+        if hasattr(self.session, "turn_tool_ms"):
+            self.session.turn_tool_ms = 0
+        if latency_ms is not None or tool_ms is not None:
+            diag("latency", stage="turn", session=self.session.session_id, latency_ms=latency_ms, tool_ms=tool_ms)
+        monitor.turn_timing(self.session, latency_ms, tool_ms, final=True)
 
     # ---------- aira captions: reply-language lock ----------
     async def _output_caption(self, ev: LiveEvent) -> None:

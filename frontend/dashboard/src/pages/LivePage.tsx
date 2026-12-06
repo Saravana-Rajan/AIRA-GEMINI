@@ -4,14 +4,18 @@
 // screen): the followed session's live transcript, the person's words on the right and AIRA's replies on the
 // left, partial captions updating in place, newest at the bottom. The picture is the WebRTC stream when the
 // viewer has one, else the latest JPEG frame on a canvas. When the server relays audio, a Listen button in the
-// conversation's head plays the person's microphone and AIRA's voice on this computer. AIRA's own look: light,
-// Inter, soft panels; nothing else on the page.
+// conversation's head plays the person's microphone and AIRA's voice on this computer. Beside it, always there
+// while a session is followed, the response-latency badge: how long AIRA took to start answering the last turn
+// (end of the person's speech to her first audio), with the turn's tool time when a tool ran; each AIRA reply
+// in the conversation says its own. Green under 1 s, amber to 2 s, red above. AIRA's own look: light, Inter,
+// soft panels; nothing else on the page.
 import type { MonitorRole, MonitorVoice } from "@aira/contracts";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { browserDeps, createFrameDrawer, type DrawDeps } from "../lib/frameDraw";
+import { latencyText, latencyTone, TONE_TEXT, toolText } from "../lib/latency";
 import {
   listSessions, sessionLabel, sinceText,
-  type Connection, type Frame, type LiveState, type MonitorState, type SessionInfo, type TranscriptLine,
+  type Connection, type Frame, type Latency, type LiveState, type MonitorState, type SessionInfo, type TranscriptLine,
 } from "../lib/monitor";
 import type { VideoState } from "../lib/rtcViewer";
 import type { AuthStatus, ViewerUser } from "../lib/viewerAuth";
@@ -139,7 +143,7 @@ export function LivePage({
         </div>
       </section>
 
-      <Conversation lines={state.transcript} listen={listen} />
+      <Conversation lines={state.transcript} listen={listen} latency={state.session !== null ? state.latency : undefined} />
     </div>
   );
 }
@@ -152,7 +156,7 @@ export function LivePage({
  * follows again once they return to the bottom. Switching person switches the transcript (the reducer starts
  * the new person's from a clean slate). The Listen button lives in its head when the server relays audio.
  */
-function Conversation({ lines, listen }: { lines: TranscriptLine[]; listen?: LiveListen }) {
+function Conversation({ lines, listen, latency }: { lines: TranscriptLine[]; listen?: LiveListen; latency?: Latency | null }) {
   const shown = lines.length > MAX_SHOWN ? lines.slice(lines.length - MAX_SHOWN) : lines;
   const ref = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
@@ -175,7 +179,12 @@ function Conversation({ lines, listen }: { lines: TranscriptLine[]; listen?: Liv
     <section class="chat" aria-labelledby="chat-title">
       <div class="chat__head">
         <h3 id="chat-title" class="chat__title">Conversation</h3>
-        {listen?.available && <ListenControl listen={listen} />}
+        {(latency !== undefined || listen?.available) && (
+          <div class="chat__tools">
+            {latency !== undefined && <LatencyBadge latency={latency} />}
+            {listen?.available && <ListenControl listen={listen} />}
+          </div>
+        )}
       </div>
       {shown.length === 0 ? (
         <p class="chat__empty">Nothing said yet.</p>
@@ -185,7 +194,10 @@ function Conversation({ lines, listen }: { lines: TranscriptLine[]; listen?: Liv
             <li key={l.id} class={`msg msg--${l.role}${l.final ? "" : " msg--partial"}`}>
               {l.role === "aira" && <span class="msg__avatar" aria-hidden="true">A</span>}
               <div class="msg__bubble">
-                <span class="msg__who">{SPEAKER[l.role]}</span>
+                <span class="msg__who">
+                  {SPEAKER[l.role]}
+                  {l.role === "aira" && l.latencyMs !== undefined && <ReplyLatency latencyMs={l.latencyMs} toolMs={l.toolMs} />}
+                </span>
                 <p class="msg__text">{l.text}</p>
               </div>
             </li>
@@ -193,6 +205,44 @@ function Conversation({ lines, listen }: { lines: TranscriptLine[]; listen?: Liv
         </ol>
       )}
     </section>
+  );
+}
+
+/**
+ * The followed session's response latency, always in the conversation's head: "Response 0.42 s" (and
+ * "tool 1.2 s" when a tool ran in that turn), a dot and the number coloured by speed. Before the first
+ * measured reply it reads "Response –".
+ */
+function LatencyBadge({ latency }: { latency: Latency | null }) {
+  if (!latency) {
+    return (
+      <span class="lat lat--none" role="status" title="Time from the end of speech to AIRA's first audio">
+        <span class="lat__dot" aria-hidden="true" />
+        <span class="lat__label">Response</span>
+        <span class="lat__value">–</span>
+      </span>
+    );
+  }
+  const tone = latencyTone(latency.latencyMs);
+  return (
+    <span class={`lat lat--${tone}`} role="status" data-tone={tone} title="Time from the end of speech to AIRA's first audio">
+      <span class="lat__dot" aria-hidden="true" />
+      <span class="lat__label">Response</span>
+      <span class="lat__value">{latencyText(latency.latencyMs)}</span>
+      <span class="lv-sr">({TONE_TEXT[tone]})</span>
+      {latency.toolMs !== null && <span class="lat__tool">tool {toolText(latency.toolMs)}</span>}
+    </span>
+  );
+}
+
+/** One AIRA reply's own latency, beside her name in the bubble: "0.42 s", and "tool 1.2 s" when a tool ran. */
+function ReplyLatency({ latencyMs, toolMs }: { latencyMs: number; toolMs?: number }) {
+  const tone = latencyTone(latencyMs);
+  return (
+    <span class={`msg__lat msg__lat--${tone}`} data-tone={tone} title="Response latency">
+      {latencyText(latencyMs)}
+      {toolMs !== undefined && <span class="msg__lat-tool"> · tool {toolText(toolMs)}</span>}
+    </span>
   );
 }
 

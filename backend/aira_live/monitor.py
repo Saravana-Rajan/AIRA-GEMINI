@@ -219,6 +219,7 @@ def reset() -> None:
     _SPEAKER.clear()
     _VOICES.clear()
     _COUNTERS.clear()
+    _TURN_TIMING.clear()
     rtc.reset()
 
 
@@ -500,6 +501,7 @@ def set_speaker(session_id: str, speaker: str | None) -> None:
 
 
 def forget(session_id: str) -> None:
+    _TURN_TIMING.pop(session_id, None)
     _SPEAKER.pop(session_id, None)
     _VOICES.pop(session_id, None)
     _LAST_FRAME.pop(session_id, None)
@@ -597,8 +599,29 @@ def session_ended(session) -> None:
 
 def transcript(session, role: str, text: str, final: bool, lang: str | None = None) -> None:
     if text:
+        timing = _TURN_TIMING.get(session.session_id) if role == "aira" else None
         publish(session.shop_id, "transcript", session.session_id, role=role, text=text,
-                lang=lang or _lang(session), final=final)
+                lang=lang or _lang(session), final=final,
+                **({"latency_ms": timing[0], "tool_ms": timing[1]} if timing else {}))
+
+
+# ---------- response latency of the turn in progress ----------
+_TURN_TIMING: dict[str, tuple[int, int | None]] = {}  # session id -> (latency_ms, tool_ms or None)
+
+
+def turn_timing(session, latency_ms: int | None, tool_ms: int | None = None, *, final: bool = False) -> None:
+    """The answer's response latency (end of the person's speech -> AIRA's first audio chunk, ms) and the turn's
+    tool time (ms, None when no tool ran). Called by live_bridge at the first audio of an answer and again, with
+    ``final``, when the turn ends. AIRA's transcript lines of the turn carry both, and an ``event`` named
+    ``latency`` says them at once (the dashboard's badge). A turn without a measured latency publishes nothing."""
+    sid = session.session_id
+    tool = int(tool_ms) if tool_ms else None
+    if latency_ms is not None:
+        _TURN_TIMING[sid] = (int(latency_ms), tool)
+        publish(session.shop_id, "event", sid, name="latency",
+                detail={"latency_ms": int(latency_ms), "tool_ms": tool, "final": final})
+    if final:
+        _TURN_TIMING.pop(sid, None)
 
 
 def status(session, state: str) -> None:

@@ -52,6 +52,7 @@ class Session:
         self.frames = FrameStore()
         self.scene_memory = SceneMemory()  # what the camera saw in this conversation (aira_live.scene_watch)
         self.tool_results: list[dict] = []
+        self.turn_tool_ms = 0  # tool time of the turn in progress (tool_runtime adds, live_bridge takes at turn end)
         # Sent-notice ledger: notice key -> when it was last sent. ``sessions.register`` hands a resumed session
         # the ledger of the session it continues, so a reconnect never replays a notice the owner already heard.
         self.notice_ledger: dict[str, float] = {}

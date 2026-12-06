@@ -443,6 +443,10 @@ class MonTranscriptMsg(_MonWire):
     text: StrictStr
     lang: StrictStr
     final: StrictBool
+    # AIRA's lines only, once the answer's first audio left the server: ms from the end of the person's speech to
+    # that first audio chunk (``latencyMs``) and the tool time of the turn so far (``toolMs``, when a tool ran).
+    latency_ms: Optional[StrictInt] = None
+    tool_ms: Optional[StrictInt] = None
 
 
 class MonFrameMsg(_MonWire):

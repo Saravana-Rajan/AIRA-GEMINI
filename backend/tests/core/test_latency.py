@@ -77,6 +77,119 @@ async def test_frame_wait_is_logged(mk_session, diag_lines):
     assert line["reused"] is False and line["got"] == 0 and line["ms"] >= 40
 
 
+# ---------- 1b. visible latency: the turn's latency_ms / tool_ms on the monitor feed ----------
+@pytest.fixture
+def mon_sub():
+    from aira_live import monitor
+
+    monitor.reset()
+    yield monitor.subscribe("sunrise_dairy")
+    monitor.reset()
+
+
+def _mon(sub, kind, name=None):
+    return [m for m in sub.take() if m["kind"] == kind and (name is None or m.get("name") == name)]
+
+
+async def test_turn_latency_and_tool_time_reach_the_log_and_the_monitor(mk_session, diag_lines, monkeypatch, mon_sub):
+    from aira_live import monitor
+    from aira_live.contracts import TranscriptMsg
+
+    clock = [100.0]
+    monkeypatch.setattr(live_bridge, "_monotonic", lambda: clock[0])
+    s, rec = mk_session()
+    b = FakeBackend()
+    bridge = LiveBridge(s, lambda: b, "prompt", [])
+    await bridge.start()
+    b.push(LiveEvent("input_transcript", text="How much curd is left?", final=True))
+    await wait_until(lambda: any(ev == "transcript" for ev, _ in diag_lines))
+
+    async def stock_query() -> dict:
+        """Stock."""
+        return {"say": "Two packs."}
+
+    ticks = iter([10.0, 11.2])  # the tool's own clock: started, ended -> 1200 ms
+    with monkeypatch.context() as m:
+        m.setattr(tool_runtime.time, "perf_counter", lambda: next(ticks))
+        await tool_runtime.wrap_tool(stock_query, s)()
+    assert s.turn_tool_ms == 1200
+    clock[0] = 100.42
+    b.push(LiveEvent("audio", audio=b"\x01\x02"))
+    await wait_until(lambda: _mon_has(mon_sub))
+    (first,) = _latency(diag_lines, "first_audio")
+    assert first["latency_ms"] == 420 and first["tool_ms"] == 1200 and first["ms"] == 420
+    (ev,) = _mon(mon_sub, "event", "latency")
+    assert ev["detail"] == {"latency_ms": 420, "tool_ms": 1200, "final": False}
+    # AIRA's reply line carries the pair; the person's line never does.
+    monitor.mirror(s, TranscriptMsg(role="aira", text="Two packs.", final=True))
+    monitor.mirror(s, TranscriptMsg(role="user", text="ok", final=True, lang="en"))
+    aira, owner = _mon(mon_sub, "transcript")
+    assert aira["role"] == "aira" and aira["latencyMs"] == 420 and aira["toolMs"] == 1200
+    assert "latencyMs" not in owner and "toolMs" not in owner
+
+    clock[0] = 103.0
+    b.push(LiveEvent("audio", audio=b"\x03\x04"))  # later audio of the same answer: not measured again
+    b.push(LiveEvent("turn_complete"))
+    await wait_until(lambda: _mon_has(mon_sub))
+    assert len(_latency(diag_lines, "first_audio")) == 1
+    (turn,) = _latency(diag_lines, "turn")
+    assert turn["latency_ms"] == 420 and turn["tool_ms"] == 1200
+    (done,) = _mon(mon_sub, "event", "latency")
+    assert done["detail"] == {"latency_ms": 420, "tool_ms": 1200, "final": True}
+    assert s.turn_tool_ms == 0  # the next turn starts from zero
+    monitor.mirror(s, TranscriptMsg(role="aira", text="Anything else?", final=True))
+    (later,) = _mon(mon_sub, "transcript")
+    assert "latencyMs" not in later and "toolMs" not in later
+    await bridge.close()
+
+
+def _mon_has(sub) -> bool:
+    """A ``latency`` event is waiting in the subscriber's queue (peeked, not taken)."""
+    return any('"name":"latency"' in line for _, line in list(sub._lines))
+
+
+async def test_a_turn_without_a_tool_has_no_tool_time_and_a_notice_has_no_latency(mk_session, diag_lines, monkeypatch,
+                                                                                    mon_sub):
+    from aira_live import monitor
+    from aira_live.contracts import TranscriptMsg
+
+    clock = [50.0]
+    monkeypatch.setattr(live_bridge, "_monotonic", lambda: clock[0])
+    s, _ = mk_session()
+    b = FakeBackend()
+    bridge = LiveBridge(s, lambda: b, "prompt", [])
+    await bridge.start()
+    b.push(LiveEvent("input_transcript", text="Hello", final=False))  # never marked final: the last words count
+    await wait_until(lambda: bridge.user_speaking)
+    clock[0] = 51.5
+    b.push(LiveEvent("audio", audio=b"\x01\x02"))
+    await wait_until(lambda: _mon_has(mon_sub))
+    (ev,) = _mon(mon_sub, "event", "latency")
+    assert ev["detail"] == {"latency_ms": 1500, "tool_ms": None, "final": False}
+    monitor.mirror(s, TranscriptMsg(role="aira", text="Hello!", final=True))
+    (line,) = _mon(mon_sub, "transcript")
+    assert line["latencyMs"] == 1500 and "toolMs" not in line
+    b.push(LiveEvent("turn_complete"))
+    await wait_until(lambda: _latency(diag_lines, "turn"))
+    await wait_until(lambda: not bridge.answering)
+    mon_sub.take()
+
+    # AIRA speaks on her own (a notice): no owner speech before it, so nothing is measured or published.
+    b.push(LiveEvent("audio", audio=b"\x05\x06"))
+    b.push(LiveEvent("turn_complete"))
+    # Words that got no spoken answer, then audio much later: not a reply to them.
+    b.push(LiveEvent("input_transcript", text="Hmm", final=True))
+    await wait_until(lambda: sum(1 for ev, f in diag_lines if ev == "transcript" and f.get("role") == "user") >= 2)
+    clock[0] = 51.5 + live_bridge.MAX_RESPONSE_LATENCY_MS / 1000 + 1
+    b.push(LiveEvent("audio", audio=b"\x07\x08"))
+    b.push(LiveEvent("turn_complete"))
+    await wait_until(lambda: len(_latency(diag_lines, "first_audio")) == 2)
+    await asyncio.sleep(0.02)
+    assert _mon(mon_sub, "event", "latency") == []
+    assert len(_latency(diag_lines, "turn")) == 1
+    await bridge.close()
+
+
 # ---------- 2. quick turn end (VAD) ----------
 def test_vad_ends_the_turn_quickly_and_keeps_proactive_audio():
     from google.adk.agents.run_config import RunConfig

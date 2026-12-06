@@ -14,11 +14,18 @@ import type { ListenPort } from "./listen";
 import { advanceTask, type Task } from "./liveTask";
 import type { SignalPort } from "./rtcViewer";
 import { refreshDelayMs, tokenExp } from "./viewerAuth";
+import { msOf } from "./latency";
 
 export type { MonitorMsg, MonitorRole, MonitorState, VisionObject, VisionSource };
 
 // ---------- state ----------
-export interface TranscriptLine { id: number; role: MonitorRole; text: string; lang: string; final: boolean; ts: number }
+export interface TranscriptLine {
+  id: number; role: MonitorRole; text: string; lang: string; final: boolean; ts: number;
+  /** AIRA's replies: ms from the end of the person's speech to her first audio, and the turn's tool time. */
+  latencyMs?: number; toolMs?: number;
+}
+/** The followed session's last measured reply: response latency, the turn's tool time (null: no tool ran), when. */
+export interface Latency { latencyMs: number; toolMs: number | null; ts: number }
 export interface ActivityItem { id: number; name: string; detail: string; ts: number; tag: ActivityTag }
 export type ActivityTag = "sam" | "aira" | "customer" | "tool" | "vision" | "order";
 
@@ -90,6 +97,8 @@ export interface LiveState {
   transcript: TranscriptLine[];
   activity: ActivityItem[];
   stats: Stats | null;
+  /** The last reply's response latency (the feed's `latency` event, or an AIRA line that carries one); null before the first. */
+  latency: Latency | null;
   task: Task | null;
   /** Room cameras (uid "camera:<name>"), by session id. */
   rooms: Record<string, { name: string; frame: Frame | null; mediapipe: VisionLayer; startedAt: number }>;
@@ -110,7 +119,7 @@ const noLayer = (): VisionLayer => ({ objects: [], ts: 0 });
 export function initialState(): LiveState {
   return {
     session: null, sessions: {}, sessionStartedAt: null, lang: null, status: "idle", frame: null, er2: noLayer(), mediapipe: noLayer(),
-    context: null, target: null, found: false, hand: null, transcript: [], activity: [], stats: null, task: null, rooms: {},
+    context: null, target: null, found: false, hand: null, transcript: [], activity: [], stats: null, latency: null, task: null, rooms: {},
     lastMsgAt: null, audio: false,
   };
 }
@@ -279,12 +288,23 @@ function reduceOwn(s: LiveState, m: SessionMsg): LiveState {
       const i = s.transcript.findIndex((l) => !l.final && l.role === m.role);
       const line: TranscriptLine = { id: i >= 0 ? s.transcript[i].id : id(), role: m.role, text: m.text, lang: m.lang, final: m.final, ts: m.ts };
       if (m.text.trim() === "" && !m.final) return base;
+      let latency = s.latency;
+      if (m.role === "aira") {
+        // The reply's timing: this line's own, else what the partial it replaces already knew.
+        const latencyMs = msOf(m.latencyMs) ?? (i >= 0 ? s.transcript[i].latencyMs : undefined);
+        const toolMs = msOf(m.toolMs) ?? (i >= 0 ? s.transcript[i].toolMs : undefined);
+        if (latencyMs !== undefined) {
+          line.latencyMs = latencyMs;
+          if (toolMs !== undefined) line.toolMs = toolMs;
+          if (msOf(m.latencyMs) !== null) latency = { latencyMs, toolMs: toolMs ?? null, ts: m.ts };
+        }
+      }
       if (i >= 0) {
         const t = s.transcript.slice();
         t[i] = line;
-        return { ...base, transcript: t };
+        return { ...base, latency, transcript: t };
       }
-      return { ...base, transcript: push(s.transcript, line, MAX_LINES) };
+      return { ...base, latency, transcript: push(s.transcript, line, MAX_LINES) };
     }
     case "frame":
       return { ...base, frame: toFrame(m) };
@@ -310,6 +330,7 @@ function reduceOwn(s: LiveState, m: SessionMsg): LiveState {
     case "hand":
       return { ...base, hand: { point: m.point, near: m.near } };
     case "event": {
+      if (m.name === "latency") return reduceLatency(base, m.detail, m.ts);
       const next: LiveState = { ...base, activity: logActivity(s, m.name, detailText(m.name, m.detail), m.ts, activityTag(m.name, m.detail)) };
       next.task = advanceTask(s.task, { kind: "event", name: m.name, detail: m.detail }, m.ts);
       return next;
@@ -326,6 +347,29 @@ function reduceOwn(s: LiveState, m: SessionMsg): LiveState {
       return { ...base, stats: { turns: m.turns, er2Calls: m.er2Calls, flashCalls: m.flashCalls, visionMs: m.visionMs, fps: m.fps, ts: m.ts } };
   }
   return base;
+}
+
+/**
+ * The feed's `latency` event (`{latency_ms, tool_ms, final}`): said at the first audio of a reply and again when
+ * the turn ends, by then with the turn's whole tool time. It sets the page's badge, and the turn-end one also
+ * completes the newest AIRA line when that line is this reply's (same latency). Never an activity row.
+ */
+function reduceLatency(s: LiveState, d: Record<string, unknown>, ts: number): LiveState {
+  const latencyMs = msOf(d.latency_ms);
+  if (latencyMs === null) return s;
+  const toolMs = msOf(d.tool_ms);
+  const next: LiveState = { ...s, latency: { latencyMs, toolMs, ts } };
+  if (d.final !== true || toolMs === null) return next;
+  for (let i = s.transcript.length - 1; i >= 0; i--) {
+    const l = s.transcript[i];
+    if (l.role !== "aira") continue;
+    if (l.latencyMs === latencyMs && l.toolMs !== toolMs) {
+      next.transcript = s.transcript.slice();
+      next.transcript[i] = { ...l, toolMs };
+    }
+    break;
+  }
+  return next;
 }
 
 function toFrame(m: Extract<MonitorMsg, { kind: "frame" }>): Frame {
