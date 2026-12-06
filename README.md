@@ -34,7 +34,7 @@ Everything below was added for PS 04 (Open Innovation: Real-World Voice AI with 
 AIRA's voice is now `gemini-4-live`: native audio in and out, the phone camera as realtime video, and function calling for every shop action.
 
 - **Measured, real API, our app:** the Live session connects in **0.21 s**; AIRA's first audio arrives **0.53 s** after an English turn and **1.6 s** after a Tamil turn.
-- **Google's claim, not ours:** the [launch post](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-live-gemini-4-live-translate/) says Gemini 4 Live is 3x faster than 3.8 Live. We have not run a side-by-side comparison of the two models (to be measured).
+- **Google's claim, not ours:** the [launch post](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-live-gemini-4-live-translate/) says Gemini 4 Live is 3x faster than 3.8 Live. Our own side-by-side on the real API (2026-12-06, 12 spoken questions per model in Tamil, Hinglish and English, end of speech to first audio): median 0.94 s on `gemini-4-live` vs 1.15 s on `gemini-3.8-live`, about 18% faster; Tamil 0.71 s vs 1.12 s.
 - **Rollback:** set `AIRA_MODEL_LIVE=gemini-3.8-live` on the Cloud Run service (or `live_model` in the Firestore `config/runtime` doc). The model ID is one string in `backend/aira_live/models.py`; nothing else changes.
 
 ### 2. Translator mode (Gemini 4 Live Translate)
